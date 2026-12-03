@@ -1,0 +1,2 @@
+-r ../../../environment/requirements.txt
+pytest==8.4.2

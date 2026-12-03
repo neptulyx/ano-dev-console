@@ -1,0 +1,872 @@
+[
+  {
+    "id": "agv.ackreset.cancel",
+    "description": "Cancel the AGV link reset review",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.ackreset.confirm",
+    "description": "Confirm the supervised AGV link reset",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.ackreset.operator",
+    "description": "Enter the operator name for the link reset audit",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.ackreset.panel",
+    "description": "Supervised AGV link reset and risk note",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.ackreset.review",
+    "description": "Review the dev-only AGV link reset",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.arm.attestation",
+    "description": "Review Arm confirmation for the current module",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.arm.cancel",
+    "description": "Cancel the reviewed Arm confirmation",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.arm.confirm",
+    "description": "Confirm and Arm the reviewed module",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.arm.enroll",
+    "description": "Open browser enrollment for module Arm",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.arm.operator",
+    "description": "Enter the operator name for the Arm record",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.arm.station",
+    "description": "Enter the station number for Arm.",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.battery.history",
+    "description": "AGV battery history and estimated runtime",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.bluetooth.cancel",
+    "description": "Cancel the reviewed change",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.clearresult",
+    "description": "Show the before and after route counts",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.confirm",
+    "description": "Confirm a reviewed setting write, undo or route clear",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.connect",
+    "description": "Scan for and connect to the configured AGV",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.disconnect",
+    "description": "Disconnect the Bluetooth maintenance session",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.field",
+    "description": "Choose a supported setting",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.page",
+    "description": "Bluetooth maintenance page",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.read",
+    "description": "Read Bluetooth controller words, route counts and station records",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.record",
+    "description": "A raw station record from the controller",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.records",
+    "description": "Read-only station records by direction",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.recordstoggle",
+    "description": "Show or hide the station records",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.recover",
+    "description": "Confirm at the e-stop and verify the Bluetooth speed against wired readings",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.recovery",
+    "description": "Verify the retained Bluetooth speed maintenance result",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.recovery.operator",
+    "description": "Enter the operator name for the Bluetooth recovery audit",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.review",
+    "description": "Show the settings values or route counts for confirmation",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.reviewclear",
+    "description": "Review the current route before clearing",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.reviewundo",
+    "description": "Review restoring the previous setting value",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.reviewwrite",
+    "description": "Review the old and new values before writing",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.route.table",
+    "description": "Stored Bluetooth route table",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.row",
+    "description": "A field in the Bluetooth settings map",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.settings.table",
+    "description": "Bluetooth settings and controller words table",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.tab",
+    "description": "Open the Bluetooth maintenance tab",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.bluetooth.tabs",
+    "description": "AGV control and Bluetooth tab navigation",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.bluetooth.value",
+    "description": "Enter the new setting value",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.wiredtab",
+    "description": "Open the RS485 control tab",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.bluetooth.write",
+    "description": "Review changes to one Bluetooth setting",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.call.acknowledge",
+    "description": "Acknowledge the terminal manual station visit result",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.attestation",
+    "description": "Review the station and confirm e-stop, folded arm, clear path and clear tank equipment",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.cancel",
+    "description": "Close the station confirmation without calling",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.confirm",
+    "description": "Confirm the attestation and call the selected station",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.grid",
+    "description": "Station call grid",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.number",
+    "description": "Manual station number",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.panel",
+    "description": "Station and parking calls",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.parking",
+    "description": "Call the configured parking station",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.range.warning",
+    "description": "Route learning guidance",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.reason",
+    "description": "Shared reason station calls are disabled",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.resume",
+    "description": "Resume to the saved target",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.station",
+    "description": "Station call button keyed by station number",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.submit",
+    "description": "Call station",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.window",
+    "description": "Supervised travel deadline and draft battery floor",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.check.abort",
+    "description": "End the station visit or confirm a safe hold after physically checking",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.check.back",
+    "description": "Return to the location choices without ending the visit",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.check.location",
+    "description": "Review the location supported by the fresh AGV feedback",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.check.panel",
+    "description": "Review an uncertain station visit",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.check.review",
+    "description": "Review the physical observation before ending the visit",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.check.success",
+    "description": "Completed physical check and pause guidance",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.check.unsure",
+    "description": "Show safe instructions when the physical location is uncertain",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.controls.panel",
+    "description": "Connection and commands",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.jobs.item",
+    "description": "Origin, job ID and status for one IPC job",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.jobs.recent",
+    "description": "Recent IPC client jobs",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.jobs.toggle",
+    "description": "Show recent IPC client jobs",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.address",
+    "description": "Link address",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.channel",
+    "description": "Link channel",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.connect",
+    "description": "Connect",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.link.disconnect",
+    "description": "Disconnect",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.link.panel",
+    "description": "Link panel",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.port",
+    "description": "Link port",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.ports.refresh",
+    "description": "Refresh ports",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.settings",
+    "description": "Link settings",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.settings.toggle",
+    "description": "Link settings",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.silence",
+    "description": "Link silence",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.simulator.stations",
+    "description": "Simulator learned-station count",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.sound",
+    "description": "Link sound",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.link.transport",
+    "description": "Link transport",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.lowbattery.cancel",
+    "description": "Cancel the active low-battery override",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.lowbattery.confirm",
+    "description": "Enable the reviewed low-battery override",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.lowbattery.confirmation",
+    "description": "Show battery, floor, and override duration",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.lowbattery.dismiss",
+    "description": "Close the low-battery override confirmation",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.lowbattery.enable",
+    "description": "Review a low-battery override",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.lowbattery.tag",
+    "description": "Show the remaining low-battery override time",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.movement.arm",
+    "description": "Arm or disarm manual AGV commands",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.movement.command",
+    "description": "Movement command",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.movement.extra",
+    "description": "Additional AGV movement commands",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.movement.extra.command",
+    "description": "One additional AGV command",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.movement.extra.toggle",
+    "description": "More commands",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.movement.panel",
+    "description": "Movement panel",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.owner.manual",
+    "description": "Select the AGV page owner",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.owner.panel",
+    "description": "Current executor owner and Arm binding",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.owner.release",
+    "description": "Release the current built-in owner",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.owner.robot",
+    "description": "Select robot control.",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.owner.robot.release",
+    "description": "Release robot control.",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.owner.takeback",
+    "description": "Review taking control back from the current module",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.owner.takebackcancel",
+    "description": "Cancel the module takeback",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.owner.takebackconfirm",
+    "description": "Confirm taking back control and disarming",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.owner.takebackoperator",
+    "description": "Enter the operator name for the takeback record",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "agv.page",
+    "description": "AGV commissioning workspace",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.pause",
+    "description": "AGV Pause (station-call mode)",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.raw.activity",
+    "description": "Recent developer commands",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.raw.activity.item",
+    "description": "A raw command result",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.raw.activity.toggle",
+    "description": "Expand recent developer commands",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.raw.settings",
+    "description": "Developer speed changes",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.raw.settings.item",
+    "description": "An IPC speed snapshot",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.raw.settings.toggle",
+    "description": "Expand developer speed changes",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.read.command",
+    "description": "Status or speed inquiry keyed by command",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.record.checklist",
+    "description": "Record checklist",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.checklist.notes",
+    "description": "Record checklist notes",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.checklist.result",
+    "description": "Record checklist result",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.checklist.row",
+    "description": "Record checklist row",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.checklist.toggle",
+    "description": "Record checklist toggle",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.commands",
+    "description": "Record commands",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.commands.row",
+    "description": "One command result",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.commands.table",
+    "description": "Record commands table",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.commands.toggle",
+    "description": "Recent command results",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.event.add",
+    "description": "Mark event",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.event.form",
+    "description": "Record event form",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.event.row",
+    "description": "Record event row",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.event.text",
+    "description": "Operator observation to add to the record",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.events",
+    "description": "Record events",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.export.json",
+    "description": "Download JSON record",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.export.markdown",
+    "description": "Download readable report",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.exports",
+    "description": "Record exports",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.frames",
+    "description": "Record frames",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.frames.row",
+    "description": "One transmitted or received frame",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.frames.table",
+    "description": "Record frames table",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.frames.toggle",
+    "description": "Raw TX/RX log",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.reset",
+    "description": "New test session",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.reset.accept",
+    "description": "Confirm a new test session",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.reset.cancel",
+    "description": "Cancel the new test session",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.reset.close",
+    "description": "Close the new-session dialog",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.reset.dialog",
+    "description": "Record reset dialog",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.settings",
+    "description": "Record settings",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.settings.field",
+    "description": "One confirmed as-found setting",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.settings.toggle",
+    "description": "Settings as found",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.record.workspace",
+    "description": "Record workspace",
+    "component": "AgvRecord.vue"
+  },
+  {
+    "id": "agv.speed.cancel",
+    "description": "Cancel the reviewed wired speed change",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.speed.confirm",
+    "description": "Confirm the wired speed change at the e-stop",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.speed.input",
+    "description": "Speed input",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.speed.operator",
+    "description": "Enter the operator name for the speed confirmation",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.speed.preset",
+    "description": "Speed preset",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.speed.read",
+    "description": "Read the current wired speed register",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.speed.review",
+    "description": "Review the new wired speed setpoint",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.speed.set",
+    "description": "Set speed",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.status.detail.row",
+    "description": "Status detail row",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.status.details",
+    "description": "Status details",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.status.details.toggle",
+    "description": "Machine details",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.status.metric",
+    "description": "One glanceable AGV status metric",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.status.panel",
+    "description": "Reported AGV status",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.stop",
+    "description": "AGV Stop (software)",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.stop.staff",
+    "description": "Review a visually observed AGV Stop",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.stop.staff.cancel",
+    "description": "Cancel staffed Stop review",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.stop.staff.confirm",
+    "description": "Confirm the observed AGV Stop to the IPC",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.stop.staff.review",
+    "description": "Staffed Stop review panel",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.tabs.connection",
+    "description": "Connection tab",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.tabs.details",
+    "description": "Machine details and log tab",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.tabs.speed",
+    "description": "Speed and settings tab",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.tabs.stations",
+    "description": "Stations and move tab",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "layout.header",
+    "description": "Header",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "layout.home",
+    "description": "Dev console",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "layout.main",
+    "description": "Main",
+    "component": "layout/AppLayout.vue"
+  },
+  {
+    "id": "layout.navigation.dismiss",
+    "description": "Dismiss a topbar navigation menu",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "layout.navigation.toggle",
+    "description": "Toggle the narrow topbar menu",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "layout.sidebar",
+    "description": "Topbar navigation links",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "nav.agv",
+    "description": "Open AGV commissioning",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "nav.calibration",
+    "description": "Open Calibration",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "nav.panel",
+    "description": "Modules",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "nav.pick.place",
+    "description": "Open Pick/place",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "nav.teaching",
+    "description": "Open Teaching",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "operator.enroll",
+    "description": "Open browser key enrollment",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "operator.readonly",
+    "description": "Read-only operator mode notice",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "safety.controls.open",
+    "description": "Open AGV controls on a narrow screen",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "safety.panel",
+    "description": "Urgent controls",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "select.option",
+    "description": "One option in an open PrimeVue selection list",
+    "component": "main.js"
+  }
+]

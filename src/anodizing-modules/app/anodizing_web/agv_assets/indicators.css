@@ -1,0 +1,46 @@
+.agv-meter { display: inline-flex; gap: .42em; align-items: center; font-variant-numeric: tabular-nums }
+.agv-meter-mark {
+  display: inline-block;
+  flex: none;
+  position: relative;
+  box-sizing: border-box;
+  width: var(--meter-width, 3em);
+  height: .48em;
+  border-radius: 1em;
+  --meter-tone: #9ca6b2;
+  background: linear-gradient(to right, var(--meter-tone) var(--fill, 0%), transparent var(--fill, 0%));
+  border: 1px solid var(--meter-tone);
+}
+.agv-meter-mark[data-tone="green"] { --meter-tone: var(--agv-green, #43b97c) }
+.agv-meter-mark[data-tone="amber"] { --meter-tone: var(--agv-amber, #e1981b) }
+.agv-meter-mark[data-tone="red"] { --meter-tone: var(--agv-red, #ed6255) }
+.agv-meter-mark[data-floor="true"]::after {
+  content: '';
+  position: absolute;
+  inset: -.22em auto -.22em var(--floor);
+  border-left: .13em solid currentColor;
+}
+.agv-stations { --station-gap: .2em; display: grid; gap: var(--station-gap) }
+.agv-stations > span {
+  display: grid;
+  place-items: center;
+  position: relative;
+  height: 1.5em;
+  border: 1px solid currentColor;
+  border-radius: .28em;
+  font-weight: 700;
+}
+.agv-stations [data-target="true"] { outline: .12em solid var(--agv-amber, #e1981b); outline-offset: -.13em }
+.agv-stations [data-current="true"] { background: var(--agv-green, #43b97c); color: #092417 }
+.agv-turn {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: calc(100% + 1px + var(--station-gap) / 2);
+  translate: 50% -50%;
+  width: min(var(--station-gap), .2em);
+  height: 60%;
+  border-radius: 1em;
+  background: var(--agv-amber, #e1981b);
+}
+[data-active-turn="true"] > .agv-turn { height: 90% }
+.agv-obstacle { color: var(--agv-red, #ed6255); font-weight: 800 }

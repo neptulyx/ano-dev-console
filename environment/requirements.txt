@@ -1,0 +1,1 @@
+-r ../calibration/src/anodizing-modules/app/requirements.txt

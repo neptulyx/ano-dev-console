@@ -1,0 +1,32 @@
+.battery-history-views {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55em;
+}
+.battery-history-plot {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--bins), minmax(0, 1fr));
+  align-items: end;
+  gap: 1px;
+  height: var(--battery-plot-height, 8rem);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.battery-history-bar {
+  height: max(1px, var(--level));
+  background: var(--battery-history-use, #377fa8);
+}
+.battery-history-bar[data-charging="true"] { background: var(--battery-history-charge, #238553) }
+.battery-history-floor {
+  position: absolute;
+  inset: auto 0 var(--floor);
+  border-top: 1px dashed var(--battery-history-floor, #ab6413);
+  pointer-events: none;
+}
+.battery-history-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.battery-history-legend { line-height: 1.2 }

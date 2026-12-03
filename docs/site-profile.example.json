@@ -1,0 +1,20 @@
+{
+  "line_network": {
+    "ipc_address": "192.0.2.10",
+    "module_api_port": 18875,
+    "stop_api_port": 18876
+  },
+  "executor_link": {
+    "route_address": "192.0.2.10"
+  },
+  "scene": {
+    "track": {
+      "start_m": [0, 0, 0],
+      "end_m": [2, 0, 0],
+      "stations_m": {"1": 0, "2": 2}
+    },
+    "tanks": [
+      {"id": "Tank01", "label": "Tank 1", "anchor_m": [2, 0, 1]}
+    ]
+  }
+}
