@@ -920,6 +920,7 @@ class ExecutorLink:
                 raw_settings_active=status.get('raw_settings_active', False),
                 raw_review_pending=status.get('raw_review_pending', False),
                 dev_ack_reset=compatible and status.get('dev_ack_reset') is True,
+                dev_clear_stop=compatible and status.get('dev_clear_stop') is True,
                 ack_attribution_lost=status.get('ack_attribution_lost') is True,
                 executor_session=status.get('session') if self.identity else None,
                 executor_job=status['job'],
@@ -1034,9 +1035,9 @@ class ExecutorLink:
                 state['wired_link_down'] = state['link_display_down'] or (age is not None and age >= STALE_AFTER)
             fresh = (state.get('executor_reachable') and state.get('connected') and not state.get('stale')
                      and age is not None and 0 <= age < RECIPE_STALE_S)
+            if state.get('executor_reachable') is False:
+                state.update(heartbeat_age_s=None, lease_remaining_s=None)
             lease = state.get('lease_remaining_s')
-            if not state.get('executor_reachable') and lease is not None:
-                state['lease_remaining_s'] = 0
             if not fresh:
                 state['low_battery_review_id'] = None
             controller_expired = (state.get('owner') in (None, 'agv-page')
@@ -1532,7 +1533,7 @@ class ExecutorLink:
         if action == 'send' and command == 'call_station':
             return self._manual_visit(body)
         identity = self.pulse()
-        if action in ('wired_speed', 'take_back_control', 'reset_ack'):
+        if action in ('wired_speed', 'take_back_control', 'reset_ack', 'clear_stop'):
             self._reviewed(body, identity)
             if not self.cached.get('executor_control_compatible') or not self.job_gateway:
                 raise ValueError('The IPC job gateway is unavailable for this action.')

@@ -166,7 +166,6 @@ const STOP_REASON = {
 };
 
 export const DEVICE_STOP = 'AGV stopped by its own controls (remote/app/panel).';
-export const GREEN_RECOVERY = 'Release the e-stop, then press the green button on the AGV; it drives to the nearest station in that direction.';
 export const REHOME = 'Position lost. Re-home the AGV at station 1 and complete the staffed Stop and Operator check.';
 
 export function pausedCallTarget(report) {

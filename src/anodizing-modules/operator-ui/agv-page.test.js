@@ -294,15 +294,14 @@ it('confirms Call and Resume for the saved paused target', async () => {
     attestation: { station: 3, id: expect.any(String), confirmed_at: expect.any(Number) } })]);
 });
 
-it('shows local stop and green-button guidance, manual move and position loss', async () => {
+it('shows AGV Stop recovery, manual move and position loss', async () => {
   await open(() => ({ executor_link: true, executor_reachable: true, position_lost: true,
     executor_stop: { trigger: { code: 'position_lost', station: 11 } },
     manual_move: { active: false, interrupted: true, station: 1 },
     status: { ...status, command_stop: true } }), 'off');
   expect(app.text()).toContain('Position lost');
   expect(app.text()).toContain('Re-home');
-  expect(app.text()).toContain('AGV stopped by its own controls (remote/app/panel)');
-  expect(app.text()).toContain('press the green button');
+  expect(app.get('#agv-alarms').text()).toContain('Switch the AGV off. Switch the AGV on.');
   expect(app.text()).toContain('Manual move (not from IPC)');
   expect(app.text()).toContain('interrupted, now at station 1');
 });
@@ -760,6 +759,50 @@ it('offers the supervised ACK reset only while dev mode and the latch are active
   expect(requests).toEqual([expect.objectContaining({ action: 'reset_ack', confirmed: true,
     operator: 'Test operator', stop_generation: 7 })]);
   expect(app.find('#agv-reset-ack').exists()).toBe(false);
+});
+
+it.each([
+  ['fresh console', true], ['successful Clear Stop', true], ['lost reply', true], ['reload', true],
+  ['second console', true], ['expired feedback', false], ['clear feedback', false],
+])('uses fresh feedback for recovery after %s', async (scenario, showPowerInstruction) => {
+  let dev = false, stopped = true;
+  const requests = [];
+  if (scenario === 'expired feedback') vi.useFakeTimers({ toFake: ['performance', 'setInterval', 'clearInterval'] });
+  const respond = body => {
+    if (body) requests.push(body);
+    if (body?.action === 'clear_stop') {
+      stopped = false;
+      if (scenario === 'lost reply') throw new Error('Lost reply');
+    }
+    return { executor_link: true, executor_reachable: true, job_gateway: true, owner: 'agv-page',
+      module_arm_enrolled: true, executor_boot: 'test-boot', executor_session: 'test-session',
+      dev_clear_stop: dev, dev_ack_reset: false, status_time: stamp,
+      status: { ...status, command_stop: stopped || scenario !== 'clear feedback' },
+      status_age_s: !stopped && scenario === 'expired feedback' ? 4.9 : .1,
+      executor_stop: stopped ? { confirmed: true, stop_proof: 'feedback' } : null };
+  };
+  const agv = await open(respond, 'off');
+  expect(app.find('[data-ui="agv.stop.clear"]').exists()).toBe(false);
+  if (scenario !== 'fresh console') {
+    dev = true;
+    await agv.refreshPorts();
+    await app.get('[data-ui="agv.stop.clear"]').trigger('click');
+    await flushPromises();
+    expect(requests).toEqual([expect.objectContaining({ action: 'clear_stop', stop_generation: 7 })]);
+    if (scenario === 'lost reply') await agv.refreshPorts();
+    expect(app.find('[data-ui="agv.stop.clear"]').exists()).toBe(false);
+  }
+  if (scenario === 'reload' || scenario === 'second console') {
+    const first = app;
+    if (scenario === 'reload') first.unmount();
+    else localStorage.clear();
+    await open(respond, 'off');
+    if (scenario === 'second console') first.unmount();
+  }
+  if (scenario === 'expired feedback') await vi.advanceTimersByTimeAsync(200);
+  expect(agv.stale).toBe(scenario === 'expired feedback');
+  expect(app.text().split('Switch the AGV off. Switch the AGV on.')).toHaveLength(showPowerInstruction ? 2 : 1);
+  expect(app.text()).not.toMatch(/press the green button/i);
 });
 
 it('uses the managed Stop and disarmed speed procedures in the checklist', async () => {

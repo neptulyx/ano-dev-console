@@ -351,6 +351,7 @@ class Handler(calibration_server.Handler):
             state.pop('staff_stop_ticket', None)
         if not self.operator_key_required or not state['module_arm_enrolled']:
             state.pop('dev_ack_reset', None)
+            state.pop('dev_clear_stop', None)
         if original_action:
             state['operator_action'] = original_action
         return agv_feedback.status_feedback(dict(state, review_cursor=cursor, bluetooth_block=self.server.bluetooth.reason))
@@ -371,9 +372,9 @@ class Handler(calibration_server.Handler):
             if body.get('owner') == 'calibration':
                 raise ValueError('Select the AGV page or robot control.')
             return link.select_owner(body)
-        if action == 'reset_ack' and not self.operator_key_required:
+        if action in ('reset_ack', 'clear_stop') and not self.operator_key_required:
             raise PermissionError('An enrolled Dev console operator key is required for this action.')
-        if (action in ('low_battery_override', 'staff_stop', 'take_back_control', 'reset_ack')
+        if (action in ('low_battery_override', 'staff_stop', 'take_back_control', 'reset_ack', 'clear_stop')
                 or action == 'wired_speed' and command == 'set_speed'):
             enrollment = self.operator_enrollment()
             if not enrollment:
@@ -455,7 +456,7 @@ class Handler(calibration_server.Handler):
                     return None
                 recovery_actions = ('acknowledge_station', 'operator_check')
                 required = (command in ('call_station', 'resume') or action in ('claim_owner', 'low_battery_override',
-                            'staff_stop', 'wired_speed', 'take_back_control', 'reset_ack')
+                            'staff_stop', 'wired_speed', 'take_back_control', 'reset_ack', 'clear_stop')
                             or (action == 'arm' and body.get('armed') is True))
                 status_read = (action == 'reconnect_stop' or (action, command) in
                                (('send', 'query_status'), ('wired_speed', 'read_speed')))

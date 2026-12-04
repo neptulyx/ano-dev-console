@@ -750,6 +750,11 @@
     "component": "StopBar.vue"
   },
   {
+    "id": "agv.stop.clear",
+    "description": "Clear a confirmed IPC Stop in dev mode",
+    "component": "AgvOwnership.vue"
+  },
+  {
     "id": "agv.stop.staff",
     "description": "Review a visually observed AGV Stop",
     "component": "AgvPage.vue"

@@ -7,7 +7,7 @@ Use the ID when requesting a UI change, for example “make `agv.stop` bigger”
 Select one item in a repeated control by its key, for example `[data-ui="agv.call.station"][data-ui-key="2"]`.
 Some keys identify records or choices from the current data. PrimeVue select options use `select.option` and the option value.
 
-174 registered IDs.
+175 registered IDs.
 
 | ID | Description | Source |
 | --- | --- | --- |
@@ -161,6 +161,7 @@ Some keys identify records or choices from the current data. PrimeVue select opt
 | `agv.status.metric` | One glanceable AGV status metric | [AgvPage.vue](AgvPage.vue) |
 | `agv.status.panel` | Reported AGV status | [AgvPage.vue](AgvPage.vue) |
 | `agv.stop` | AGV Stop (software) | [StopBar.vue](StopBar.vue) |
+| `agv.stop.clear` | Clear a confirmed IPC Stop in dev mode | [AgvOwnership.vue](AgvOwnership.vue) |
 | `agv.stop.staff` | Review a visually observed AGV Stop | [AgvPage.vue](AgvPage.vue) |
 | `agv.stop.staff.cancel` | Cancel staffed Stop review | [AgvPage.vue](AgvPage.vue) |
 | `agv.stop.staff.confirm` | Confirm the observed AGV Stop to the IPC | [AgvPage.vue](AgvPage.vue) |

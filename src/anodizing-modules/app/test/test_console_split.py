@@ -411,3 +411,25 @@ def test_module_defaults_use_the_installation_profile(console, tmp_path):
     profile['teacher']['project'] = '../outside'
     (root / 'site-profile.json').write_text(json.dumps(profile))
     assert call('/api/teacher-defaults')[0] == 400
+
+
+def test_failed_ipc_poll_clears_heartbeat_and_lease_readings(tmp_path, monkeypatch):
+    from anodizing_web import executor_link
+
+    clock = [100.0]
+    monkeypatch.setattr(executor_link, 'feedback_clock', lambda: clock[0])
+    monkeypatch.setattr(executor_link.Thread, 'start', lambda _: None)
+
+    def offline(*_):
+        raise OSError('Fixture IPC does not answer.')
+
+    link = ExecutorLink(offline, tmp_path)
+    link.cached.update(executor_reachable=True, heartbeat_age_s=1, lease_remaining_s=2, status_age_s=1)
+    monkeypatch.setattr(link.line_link, 'sample', lambda *_: link.closing.set())
+    assert (link.status()['heartbeat_age_s'], link.status()['lease_remaining_s']) == (1, 2)
+    clock[0] += 500
+    link._loop()
+    state = link.status()
+    assert state['executor_reachable'] is False
+    assert state['status_age_s'] == 501
+    assert (state['heartbeat_age_s'], state['lease_remaining_s']) == (None, None)

@@ -12,7 +12,7 @@ import AgvOwnership from './AgvOwnership.vue';
 import AgvIndicators from './AgvIndicators.vue';
 import OperatorButton from './OperatorButton.vue';
 import StateIcon from './StateIcon.vue';
-import { DEVICE_STOP, GREEN_RECOVERY, REHOME, manualMoveText, pausedCallHint, stopReason } from '../app/anodizing_web/agv_assets/indicators.mjs';
+import { REHOME, manualMoveText, pausedCallHint, stopReason } from '../app/anodizing_web/agv_assets/indicators.mjs';
 
 const props = defineProps({
   agv: { type: Object, required: true },
@@ -249,7 +249,7 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
           agv.state.executor_stop.confirmed === true" severity="info">
           Feedback confirmed Stop.
         </Message>
-        <Message v-if="agv.freshReport?.command_stop === true" severity="error">{{ DEVICE_STOP }} {{ GREEN_RECOVERY }}</Message>
+        <Message v-if="agv.freshReport?.command_stop === true" severity="error">Switch the AGV off. Switch the AGV on.</Message>
         <p v-if="manualMove">{{ manualMove }}</p>
         <Message v-if="stopped" severity="error">Stop cleared. Arm to continue.</Message>
         <Message v-if="stopped && paused" severity="warn">{{ pausedCallHint(agv.freshReport) }}</Message>

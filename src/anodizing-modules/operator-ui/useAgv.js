@@ -383,7 +383,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     if (state.value.executor_link && body.command !== 'query_status') {
       body = { ...body, request_id: crypto.randomUUID(), review_cursor: state.value.review_cursor };
       if (body.armed === true || body.command === 'call_station' ||
-          ['operator_check', 'claim_owner', 'low_battery_override', 'staff_stop', 'wired_speed', 'take_back_control', 'reset_ack'].includes(body.action)) {
+          ['operator_check', 'claim_owner', 'low_battery_override', 'staff_stop', 'wired_speed', 'take_back_control', 'reset_ack', 'clear_stop'].includes(body.action)) {
         body = { executor_boot: state.value.executor_boot, executor_session: state.value.executor_session,
           stop_generation: state.value.stop_generation, executor_owner: state.value.owner ?? null, ...body };
       }
@@ -438,6 +438,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
           claim_owner: 'Job ownership updated.',
           take_back_control: 'Control taken back. Select a job owner when ready.',
           reset_ack: 'Quiet check complete. Arm before calling a station.',
+          clear_stop: 'The IPC cleared the Stop latch.',
           staff_stop: 'Stop confirmed by staff.',
           low_battery_override: current.low_battery_override_remaining_s ? 'Low-battery override enabled.' : 'Low-battery override cleared.',
         };
@@ -447,7 +448,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
           if (!Number.isInteger(speed)) throw new Error('Missing wired speed read-back');
           text.wired_speed = (body.command === 'set_speed' ? 'Read-back verified · ' : 'Set speed · ') + speed + ' m/h';
         }
-        if (['claim_owner', 'arm', 'staff_stop', 'wired_speed', 'take_back_control', 'reset_ack'].includes(body.action)) {
+        if (['claim_owner', 'arm', 'staff_stop', 'wired_speed', 'take_back_control', 'reset_ack', 'clear_stop'].includes(body.action)) {
           const context = receiptContext(next);
           const receipt = next.executor_stop;
           const matchesStaffed = body.action !== 'staff_stop' ||
@@ -457,6 +458,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
             receipt.generation === body.ticket_generation && next.stop_generation === body.stop_generation;
           if (haltAtRequest !== haltRevision.value || context !== receiptContext(current) ||
               current.stop_unconfirmed || !matchesStaffed ||
+              (body.action === 'clear_stop' && current.executor_stop) ||
               (body.action === 'reset_ack' && current.ack_attribution_lost !== false)) {
             outcomes.delete(id);
             return;
@@ -478,6 +480,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
           silence: 'Change link simulation', claim_owner: 'Change job owner', low_battery_override: 'Low-battery override',
           take_back_control: 'Take back control',
           reset_ack: 'Reset AGV link',
+          clear_stop: 'Clear Stop',
           acknowledge_station: 'Acknowledge station result', operator_check: 'Confirm Operator check',
           staff_stop: 'Confirm observed Stop',
         })[body.action] ?? 'AGV action';

@@ -21,6 +21,7 @@ REQUEST_FIELDS = {
     'wired_speed': ('connection_id', 'command', 'value', 'confirmed', 'operator', 'confirmed_at'),
     'take_back_control': ('connection_id', 'executor_owner', 'module_lease_id', 'confirmed', 'operator'),
     'reset_ack': ('connection_id', 'confirmed', 'operator'),
+    'clear_stop': ('connection_id',),
     'bluetooth_speed': ('phase', 'connection_id', 'vehicle', 'field', 'old', 'value', 'a7'),
     'bluetooth_speed_recovery': ('phase', 'connection_id', 'vehicle', 'read_back', 'a7', 'confirmed', 'operator'),
 }
@@ -95,6 +96,7 @@ def seal(key, envelope, nonce, enrollment, *, operation='low_battery_override'):
 
 def verify(key, envelope, nonces, *, operation='low_battery_override'):
     action = {'staff_stop': 'staffed Stop confirmation', 'wired_speed': 'setting wired speed',
+              'clear_stop': 'Clear Stop',
               'take_back_control': 'taking back control', 'reset_ack': 'resetting the AGV link',
               'bluetooth_speed': 'linked Bluetooth speed maintenance',
               'bluetooth_speed_recovery': 'Bluetooth speed recovery'}.get(operation)

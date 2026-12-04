@@ -91,6 +91,11 @@ function confirmTakeback() {
 }
 const showAckReset = computed(() => agvPage && agv.state.dev_ack_reset === true &&
   agv.state.ack_attribution_lost === true);
+const clearStopReason = computed(() => agv.busy || agv.operatorReadOnly || agv.state.module_arm_enrolled === false ||
+  agv.armed || agv.state.arming || agv.state.stop_unconfirmed || agv.state.executor_job || agv.state.recipe_active ||
+  !Number.isFinite(agv.age) || agv.age >= (agv.state.feedback_active_limit_s ?? 3) ||
+  agv.freshReport?.stopped !== true || agv.freshReport.actual_speed_m_h !== 0
+  ? 'Clear Stop requires an idle, disarmed AGV and fresh feedback at zero speed.' : '');
 const ackReview = ref(null);
 const ackOperator = ref('');
 const ackResetReason = computed(() => {
@@ -185,6 +190,10 @@ function requestArm(event) {
         <p>An old status report could still be mistaken for new feedback. Use this only during supervised testing at the e-stop.</p>
       </section>
       <p v-if="agv.feedback('reset-ack')" class="outcome" role="status">{{ agv.feedback('reset-ack').text }}</p>
+      <OperatorButton v-if="agvPage && agv.state.dev_clear_stop === true &&
+        agv.state.executor_stop?.confirmed === true && agv.state.executor_stop.stop_proof === 'feedback'"
+        explain outlined data-ui="agv.stop.clear" id="clear-stop" label="Clear Stop" :why="clearStopReason"
+        @press="agv.post({ action: 'clear_stop' }, 'clear-stop')" />
       <p v-if="agv.state.executor_job">Current job {{ agv.state.executor_job.job_id }} · {{ agv.state.executor_job.state }}</p>
       <label for="agv-armed" class="check">
         <ToggleSwitch input-id="agv-armed" :model-value="Boolean(agv.armed)" :disabled="Boolean(agv.armReason)"

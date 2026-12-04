@@ -15,6 +15,27 @@ Check the AGV and the robot before further work.
 The AGV page shows the cause when the link is lost. The recovery notice
 shows the recovery time for 30 seconds.
 
+During supervised Dev testing, **Clear Stop** is available to an enrolled
+browser after fresh AGV feedback confirms the current Stop. Use it while
+the AGV is idle, disarmed, and stopped at zero speed. The IPC checks the
+current Stop and clears its latch without sending an AGV command. The console
+requires a compatible IPC operator snapshot. The IPC setting
+`ANODIZING_DEV_ACK_RESET=1` enables this action and **Reset AGV link**.
+If the console tells you to switch the AGV off and on, follow the site
+procedure. The console shows that instruction while fresh feedback reports
+the AGV Stop flag.
+
+## AGV status and battery history
+
+**Heartbeat** shows the age of the last lease renewal that the IPC accepted.
+**Lease** shows the remaining IPC lease time. Both show a dash when the IPC
+does not answer. **Data age** continues to show the age of the last AGV
+report when available.
+
+The battery charts cover 24 hours and ten days. The dashed line marks the
+configured battery floor. A green line below each chart marks estimated
+charging based on increases in battery percentage.
+
 ## Setup
 
 1. Copy [the example profile](site-profile.example.json) to `site-profile.json`

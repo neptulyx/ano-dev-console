@@ -21,7 +21,7 @@ LOOPBACK = str(IPv4Address(INADDR_LOOPBACK))
 
 CONTROLS = {'connect', 'disconnect', 'status_read', 'arm', 'disarm', 'submit', 'reply', 'heartbeat',
             'stop', 'hold', 'operator_check', 'claim', 'release', 'raw', 'raw/undo', 'low_battery_override', 'staff_stop',
-            'bms-sample', 'wired_speed', 'take_back_control', 'reset_ack', 'bluetooth_speed'}
+            'bms-sample', 'wired_speed', 'take_back_control', 'reset_ack', 'clear_stop', 'bluetooth_speed'}
 
 
 def _reply_fields(value, **fields):

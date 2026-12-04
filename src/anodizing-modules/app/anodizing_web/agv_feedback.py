@@ -116,6 +116,8 @@ COPY = {
         'Stay at the e-stop. Review the wired status before trying again.',
         (ACK_RESET_INTERRUPTED,
          'AGV link reset is available only in dev mode.',
+         'Clear Stop is available only in dev mode.', 'Wait for AGV feedback to confirm the current Stop.',
+         'Clear Stop requires an idle, disarmed AGV and fresh feedback at zero speed.',
          'Finish the pending Stop before resetting the AGV link.',
          'Reset needs the disarmed AGV page owner and an idle job gateway.',
          'Reset requires fresh, complete stopped feedback from the same AGV.',

@@ -35,7 +35,7 @@ export function useToday(points, level, now = Date.now() / SECOND, floor = FLOOR
 }
 
 export function paintBatteryHistory(root, points, now = Date.now() / SECOND,
-  { floor = FLOOR, chargingLegend = ' · Green = charging estimate' } = {}) {
+  { floor = FLOOR, chargingLegend = ' · Green line = charging estimate' } = {}) {
   const document = root.ownerDocument;
   const views = document.createElement('div');
   views.className = 'battery-history-views';

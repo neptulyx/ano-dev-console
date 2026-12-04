@@ -20,6 +20,7 @@ it('plots 24 hours and 10 days with gaps and inferred charging', () => {
   expect(root.querySelectorAll('.battery-history-floor')).toHaveLength(2);
   expect(root.querySelectorAll('[data-charging="true"]')).toHaveLength(2);
   expect(root.textContent).toContain('10 days');
+  expect(root.querySelector('.battery-history-legend').textContent).toBe('20% floor · Green line = charging estimate');
 });
 
 it('estimates today’s drain only across continuous in-use readings', () => {
