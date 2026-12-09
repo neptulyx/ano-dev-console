@@ -1,7 +1,7 @@
 import { createApp } from 'vue';
-import PrimeVue from 'primevue/config';
-import ConfirmationService from 'primevue/confirmationservice';
-import ToastService from 'primevue/toastservice';
+import OpenVue from 'openvue/config';
+import ConfirmationService from 'openvue/confirmationservice';
+import ToastService from 'openvue/toastservice';
 import App from './App.vue';
 import Alucard from './alucard.js';
 import { showUiIds } from './ui-ids-overlay.js';
@@ -10,7 +10,7 @@ import './tailwind.css';
 import './layout/sakai.css';
 import './operator.css';
 
-createApp(App).use(PrimeVue, {
+createApp(App).use(OpenVue, {
   theme: { preset: Alucard, options: { darkModeSelector: false } },
   pt: { select: { option: ({ instance, context }) => ({
     'data-ui': 'select.option',

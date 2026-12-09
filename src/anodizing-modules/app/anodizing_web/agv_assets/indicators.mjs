@@ -168,6 +168,14 @@ const STOP_REASON = {
 export const DEVICE_STOP = 'AGV stopped by its own controls (remote/app/panel).';
 export const REHOME = 'Position lost. Re-home the AGV at station 1 and complete the staffed Stop and Operator check.';
 
+export function recoveryText(report, canHome, floor) {
+  if (report?.command_stop === true) return 'Switch the AGV off. Switch the AGV on.';
+  return canHome && report?.command_stop === false && report.paused === false && report.mode === 2 &&
+    stationLimit(report.max_stations) > 0 && report.station_arrival === false && !obstacleReported(report) &&
+    batteryMeter({ battery_floor: Math.max(5, floor ?? 20) }, report).tone === 'green'
+    ? 'Press the green button about 1 m before the station 1 double strip.' : '';
+}
+
 export function pausedCallTarget(report) {
   const target = report.target_station;
   return report.mode === 2 && station(target) && target <= stationLimit(report.max_stations) &&

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import Message from 'primevue/message';
+import Message from 'openvue/message';
 import AppLayout from './layout/AppLayout.vue';
 import StopBar from './StopBar.vue';
 import AgvPage from './AgvPage.vue';

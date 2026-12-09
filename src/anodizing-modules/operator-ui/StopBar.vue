@@ -1,18 +1,19 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import Button from 'primevue/button';
-import Drawer from 'primevue/drawer';
-import Message from 'primevue/message';
-import Tag from 'primevue/tag';
-import vTooltip from 'primevue/tooltip';
+import Button from 'openvue/button';
+import Drawer from 'openvue/drawer';
+import Message from 'openvue/message';
+import Tag from 'openvue/tag';
+import vTooltip from 'openvue/tooltip';
 import { radioOverrides } from '../app/anodizing_web/web/agv-record.mjs';
-import Toast from 'primevue/toast';
-import { useToast } from 'primevue/usetoast';
+import { commandNumber } from './commandNumber';
+import Toast from 'openvue/toast';
+import { useToast } from 'openvue/usetoast';
 import AgvOwnership from './AgvOwnership.vue';
 import AgvIndicators from './AgvIndicators.vue';
 import OperatorButton from './OperatorButton.vue';
 import StateIcon from './StateIcon.vue';
-import { REHOME, manualMoveText, pausedCallHint, stopReason } from '../app/anodizing_web/agv_assets/indicators.mjs';
+import { REHOME, manualMoveText, pausedCallHint, recoveryText as recoveryHint, stopReason } from '../app/anodizing_web/agv_assets/indicators.mjs';
 
 const props = defineProps({
   agv: { type: Object, required: true },
@@ -123,7 +124,7 @@ const stopUnconfirmed = computed(() => props.agv.stopStarting || props.agv.state
   props.agv.state.executor_stop?.confirmed === false);
 const stopTrigger = computed(() => props.agv.stopStarting ? '' : stopReason(props.agv.state.executor_stop?.trigger));
 const stoppedAndClear = computed(() => {
-  const { state, freshReport } = props.agv;
+  const { state, recoveryReport: freshReport } = props.agv;
   return state.armed === false && !stopUnconfirmed.value && !state.halt_pending && !state.recovery_required &&
     !state.position_lost && freshReport?.command_stop !== true &&
     !state.operator_check && !state.executor_job && !state.manual_visit && !state.recipe_active &&
@@ -131,6 +132,9 @@ const stoppedAndClear = computed(() => {
     freshReport.actual_speed_m_h === 0 && freshReport.fault_code === 0 && freshReport.obstacle_stop === false;
 });
 const stopped = computed(() => stoppedAndClear.value && props.agv.state.executor_stop?.confirmed === true);
+const recoveryText = computed(() => recoveryHint(props.agv.recoveryReport,
+  props.agv.managedLink && stoppedAndClear.value && !stopped.value && !props.agv.state.arming &&
+  !props.agv.state.manual_move?.active, props.agv.lowBatteryRemaining ? 5 : props.agv.state.battery_floor));
 const paused = computed(() => stoppedAndClear.value && props.agv.managedLink && props.agv.freshReport.paused === true);
 const manualMove = computed(() => props.agv.freshReport ? manualMoveText(props.agv.state.manual_move) : '');
 const readStopOnly = computed(() => reconnectingStop.value &&
@@ -153,7 +157,9 @@ function connect() {
     void agv.post({ action: 'reconnect_stop' }, 'connect');
     return;
   }
-  const { mode, port, stations } = agv.form;
+  const { mode, port } = agv.form;
+  const stations = mode === 'simulator' ? commandNumber(agv.form.stations, 0, 255) : undefined;
+  if (mode === 'simulator' && !Number.isFinite(stations)) return;
   void agv.post({ action: 'connect', mode, port, stations, ...radioOverrides(agv.form) }, 'connect');
 }
 
@@ -249,7 +255,7 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
           agv.state.executor_stop.confirmed === true" severity="info">
           Feedback confirmed Stop.
         </Message>
-        <Message v-if="agv.freshReport?.command_stop === true" severity="error">Switch the AGV off. Switch the AGV on.</Message>
+        <Message v-if="recoveryText" severity="error">{{ recoveryText }}</Message>
         <p v-if="manualMove">{{ manualMove }}</p>
         <Message v-if="stopped" severity="error">Stop cleared. Arm to continue.</Message>
         <Message v-if="stopped && paused" severity="warn">{{ pausedCallHint(agv.freshReport) }}</Message>
@@ -278,7 +284,7 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
       :pt="{ root: { id: 'agv-outcome', role: 'status', 'aria-live': 'polite', 'data-state': feedback?.tone } }">
       <span id="command-result"><template v-if="!final"><StateIcon :tone="feedback?.tone" />{{ feedback?.text }}</template></span>
     </Message>
-    <!-- PrimeVue Toast uses a body portal. Show its result inside the persistent status region. -->
+    <!-- OpenVue Toast uses a body portal. Show its result inside the persistent status region. -->
     <Toast group="command-result" :auto-z-index="false" :pt="{ root: { hidden: true }, transition: { css: false } }">
       <template #container="{ message }">
         <Teleport to="#command-result">

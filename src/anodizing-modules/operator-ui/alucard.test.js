@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { Theme } from '@primeuix/themes';
+import { Theme } from '@openvue/themes';
 import { afterAll, expect, it } from 'vitest';
 import Alucard from './alucard.js';
 

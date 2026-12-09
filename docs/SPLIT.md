@@ -22,7 +22,7 @@ It also keeps the station and tank map and the site profile.
 
 ## Load the submodule
 
-Git pins `calibration/` to `5717e946daecbc6e4e94c96bffd7b6577a3e8018`.
+Git pins `calibration/` to `5564a75cdbbd471b77534ac4de90c999fc9d25cd`.
 The console uses the submodule server and its `ModuleAdapter` interface.
 The submodule serves `/calibration`, `/teaching`, and `/pick-place`.
 Both bundles use the existing `/dev/assets/` path and their own asset lists.

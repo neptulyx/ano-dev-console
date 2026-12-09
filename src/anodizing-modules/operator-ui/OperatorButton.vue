@@ -1,7 +1,7 @@
 <script setup>
-import Button from 'primevue/button';
-import vTooltip from 'primevue/tooltip';
-import ProgressSpinner from 'primevue/progressspinner';
+import Button from 'openvue/button';
+import vTooltip from 'openvue/tooltip';
+import ProgressSpinner from 'openvue/progressspinner';
 import StateIcon from './StateIcon.vue';
 
 defineProps({

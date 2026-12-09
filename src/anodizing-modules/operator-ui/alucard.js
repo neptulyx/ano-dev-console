@@ -1,5 +1,5 @@
-import { definePreset } from '@primeuix/themes';
-import Aura from '@primeuix/themes/aura';
+import { definePreset } from '@openvue/themes';
+import Aura from '@openvue/themes/aura';
 
 const tones = {
   info: '{operator.action}',
@@ -57,7 +57,7 @@ export default definePreset(Aura, {
         offset: '{focus.ring.offset}',
       },
     },
-    // PrimeVue emits its light branch unconditionally with darkModeSelector disabled.
+    // OpenVue emits its light branch unconditionally with darkModeSelector disabled.
     colorScheme: {
       light: {
         primary: {

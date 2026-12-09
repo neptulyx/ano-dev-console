@@ -1,16 +1,17 @@
 <script setup>
 import Disclosure from './Disclosure.vue';
-import InputText from 'primevue/inputtext';
-import Select from 'primevue/select';
-import Button from 'primevue/button';
-import Card from 'primevue/card';
-import Column from 'primevue/column';
-import DataTable from 'primevue/datatable';
-import Tag from 'primevue/tag';
-import vTooltip from 'primevue/tooltip';
-import Message from 'primevue/message';
+import InputText from 'openvue/inputtext';
+import Select from 'openvue/select';
+import Button from 'openvue/button';
+import Card from 'openvue/card';
+import Column from 'openvue/column';
+import DataTable from 'openvue/datatable';
+import Tag from 'openvue/tag';
+import vTooltip from 'openvue/tooltip';
+import Message from 'openvue/message';
 import { computed, watch, onMounted, onUnmounted, ref } from 'vue';
 import { request } from './api';
+import { commandNumber } from './commandNumber';
 import { guidance, refused, stationReport } from './agvFeedback';
 
 const props = defineProps({ readOnly: Boolean, wiredOnly: Boolean });
@@ -33,11 +34,11 @@ const wiredOnly = computed(() => props.wiredOnly && !linkedSpeed.value);
 const writable = computed(() => state.value?.fields?.filter(item => item.writable &&
   (!linkedSpeed.value || item.field === '7D')) ?? []);
 const selected = computed(() => writable.value.find(item => item.field === field.value));
+const typedValue = computed(() => commandNumber(value.value, selected.value?.minimum, selected.value?.maximum));
 const canReview = computed(() => {
   const item = selected.value;
-  return item && Number.isInteger(item.value) && item.value >= item.minimum &&
-    (linkedSpeed.value ? value.value < item.value : item.value <= item.maximum && value.value !== item.value) &&
-    Number.isInteger(value.value) && value.value >= item.minimum && value.value <= item.maximum;
+  return item && Number.isInteger(item.value) && item.value >= item.minimum && Number.isFinite(typedValue.value) &&
+    (linkedSpeed.value ? typedValue.value < item.value : item.value <= item.maximum && typedValue.value !== item.value);
 });
 const undo = computed(() => state.value?.undo);
 const canUndo = computed(() => undo.value &&
@@ -72,7 +73,9 @@ const undoBlock = computed(() => settingsBlock.value || (canUndo.value ? '' : !u
   'There is no saved write to undo. Read settings to check the current values.' :
   'The current value differs from the saved write. Read settings and check the undo record.'));
 const confirmBlock = computed(() => writeAccessBlock.value ||
-  (linkedSpeed.value && review.value?.action !== 'write' ? 'This action requires isolated maintenance.' : ''));
+  (linkedSpeed.value && review.value?.action !== 'write' ? 'This action requires isolated maintenance.' : '') ||
+  (review.value?.action === 'write' && (review.value.field !== field.value || review.value.value !== typedValue.value)
+    ? 'Cancel and review the current setting and value.' : ''));
 const actionLabel = {
   connect: 'Connect Bluetooth', read: 'Read settings', disconnect: 'Disconnect Bluetooth',
   write: 'Write Bluetooth setting', undo: 'Undo Bluetooth write', recover: 'Verify Bluetooth speed',
@@ -178,7 +181,7 @@ function recoverSpeed() {
 
 function reviewWrite() {
   if (writeBlock.value) return;
-  review.value = { action: 'write', field: selected.value.field, old: selected.value.value, value: Number(value.value) };
+  review.value = { action: 'write', field: selected.value.field, old: selected.value.value, value: typedValue.value };
 }
 
 function confirm() {
@@ -284,8 +287,8 @@ onUnmounted(() => {
           :options="writable" option-value="field" :option-label="item => item.field + ' · ' + item.name" @update:model-value="value = ''" />
       </label>
       <label for="bluetooth-value">New value
-        <InputText data-ui="agv.bluetooth.value" id="bluetooth-value" v-model.number="value" type="number"
-          :min="selected?.minimum" :max="selected?.maximum" step="1" :disabled="!selected" fluid
+        <InputText data-ui="agv.bluetooth.value" id="bluetooth-value" v-model="value" inputmode="numeric"
+          :disabled="!selected" fluid
           :invalid="Boolean(valueError)" :aria-invalid="valueError ? 'true' : undefined"
           :aria-describedby="valueError ? 'bluetooth-value-error' : undefined" />
         <small v-if="valueError" id="bluetooth-value-error" data-state="failed">{{ valueError }}</small>

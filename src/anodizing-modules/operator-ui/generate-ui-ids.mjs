@@ -9,7 +9,7 @@ const header = [
   'Open `/dev/?ui=ids` to label the visible controls and panels. Put the query before the route hash, for example `/dev/?ui=ids#/agv`.',
   'Use the ID when requesting a UI change, for example “make `agv.stop` bigger”.',
   'Select one item in a repeated control by its key, for example `[data-ui="agv.call.station"][data-ui-key="2"]`.',
-  'Some keys identify records or choices from the current data. PrimeVue select options use `select.option` and the option value.',
+  'Some keys identify records or choices from the current data. OpenVue select options use `select.option` and the option value.',
   '',
   `${registry.length} registered IDs.`,
   '',

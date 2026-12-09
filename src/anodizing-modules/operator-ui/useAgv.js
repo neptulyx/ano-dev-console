@@ -1,5 +1,6 @@
 import { computed, onMounted, onUnmounted, reactive, shallowRef, ref } from 'vue';
 import { request, requestError, simulationEnabled } from './api';
+import { commandNumber } from './commandNumber';
 import { guidance, learnedRange, refused, teachStations } from './agvFeedback';
 import { DEVICE_STOP, REHOME, suspendAwareClock } from '../app/anodizing_web/agv_assets/indicators.mjs';
 import {
@@ -16,6 +17,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
   const state = shallowRef(initialState);
   const capability = shallowRef(null);
   const report = shallowRef(null);
+  const hasReportAge = ref(false);
   const now = suspendAwareClock();
   const clock = ref(now());
   let snapshotRequestedAt = clock.value;
@@ -72,6 +74,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     state.value.stale || (age.value ?? (state.value.connection_age_s ?? 0) + Math.max(0, clock.value - snapshotRequestedAt) / 1000) >=
       (supervisedRange.value || state.value.recipe_active || pickRoute?.value ? 3 : 5))));
   const freshReport = computed(() => state.value.connected && !stale.value ? state.value.status : null);
+  const recoveryReport = computed(() => hasReportAge.value && Number.isFinite(age.value) ? freshReport.value : null);
   const maximumStation = computed(() => stationLimit(freshReport.value));
   const lowBatteryRemaining = computed(() => freshReport.value && !state.value.stop_unconfirmed &&
     state.value.executor_reachable !== false && !serviceError.value
@@ -174,7 +177,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
       if (!capability.value.serial_available) return 'Serial support is unavailable. Open AGV test in the serial app environment.';
       if (form.mode === 'wired' && !capability.value.wired_port) return 'Configure a wired port on the service.';
       if (form.mode === 'serial' && !form.port) return 'Select a serial port. Reseat the USB plug and refresh ports if needed.';
-    } else if (!Number.isInteger(form.stations) || form.stations < 0 || form.stations > 255) {
+    } else if (!Number.isFinite(commandNumber(form.stations, 0, 255))) {
       return 'Enter a simulator station count from 0 to 255.';
     }
     return '';
@@ -273,6 +276,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     }
     const wasStale = managedLink.value ? wiredLinkDown.value : stale.value;
     const fault = state.value.status?.fault_code;
+    hasReportAge.value = Number.isFinite(next.status_age_s) && next.status_age_s >= 0;
     if (!changed && next.connected) {
       const elapsed = (requestedAt - snapshotRequestedAt) / 1000;
       if (next.status_time && next.status_time === state.value.status_time &&
@@ -782,7 +786,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
   }
 
   return reactive({
-    state, capability, form, commands, ports, age, sampleElapsed, stale, freshReport, displayReport, managedLink, unmanagedLink, connectionState, connectionLabel, connectionDetail, alarms,
+    state, capability, form, commands, ports, age, sampleElapsed, stale, freshReport, recoveryReport, displayReport, managedLink, unmanagedLink, connectionState, connectionLabel, connectionDetail, alarms,
     stationStarting,
     stopStarting: computed(() => outcomes.get('stop')?.started != null),
     connectionLocked, connectReason, armed, armReason, armConfirmationRemaining, moduleAttestationExpired,

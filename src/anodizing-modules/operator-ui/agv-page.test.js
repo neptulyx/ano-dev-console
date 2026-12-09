@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import { h, ref } from 'vue';
-import PrimeVue from 'primevue/config';
-import ConfirmationService from 'primevue/confirmationservice';
-import ToastService from 'primevue/toastservice';
+import { h, nextTick, ref } from 'vue';
+import OpenVue from 'openvue/config';
+import ConfirmationService from 'openvue/confirmationservice';
+import ToastService from 'openvue/toastservice';
 import StopBar from './StopBar.vue';
 import AgvPage from './AgvPage.vue';
 import { useAgv } from './useAgv.js';
@@ -42,7 +42,7 @@ async function open(respond = () => ({}), simulation = 'on') {
       agv = useAgv(ref(true));
       return () => h('div', [h(StopBar, { agv, agvPage: true, showOwnership: true }), h(AgvPage, { agv })]);
     },
-  }, { attachTo: document.body, global: { plugins: [PrimeVue, ConfirmationService, ToastService] } });
+  }, { attachTo: document.body, global: { plugins: [OpenVue, ConfirmationService, ToastService] } });
   await flushPromises();
   return agv;
 }
@@ -581,6 +581,55 @@ it('allows both stations when the AGV reports one learned leg', async () => {
   expect(requests[1]).toMatchObject({ command: 'call_station', value: 2, stop_generation: 7 });
 });
 
+it('sends a manual station call only for a valid raw entry', async () => {
+  const calls = [];
+  let armed = false;
+  await open(body => {
+    if (body?.action === 'arm') armed = body.armed;
+    if (body?.command === 'call_station') calls.push(body);
+    return { armed };
+  });
+  app.get('#agv-armed').element.click();
+  await flushPromises();
+  const field = app.get('[data-ui="agv.call.number"]');
+  const call = app.get('[data-ui="agv.call.submit"]');
+
+  field.element.select();
+  for (const key of '-02') {
+    const event = new KeyboardEvent('keypress', { key, bubbles: true, cancelable: true });
+    if (field.element.dispatchEvent(event)) {
+      field.element.setRangeText(key, field.element.selectionStart, field.element.selectionEnd, 'end');
+      await field.trigger('input');
+    }
+    await nextTick();
+  }
+  expect.soft(call.element.disabled).toBe(true);
+  call.element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await flushPromises();
+  expect.soft(calls).toHaveLength(0);
+  calls.length = 0;
+
+  field.element.select();
+  const paste = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(paste, 'clipboardData', { value: { getData: () => '4.0004999' } });
+  if (field.element.dispatchEvent(paste)) await field.setValue('4.0004999');
+  await nextTick();
+  expect.soft(call.element.disabled).toBe(true);
+  call.element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await flushPromises();
+  expect.soft(calls).toHaveLength(0);
+  calls.length = 0;
+
+  field.element.select();
+  const key = new KeyboardEvent('keypress', { key: '4', bubbles: true, cancelable: true });
+  if (field.element.dispatchEvent(key)) await field.setValue('4');
+  await nextTick();
+  expect(call.element.disabled).toBe(false);
+  call.element.click();
+  await flushPromises();
+  expect(calls).toEqual([expect.objectContaining({ command: 'call_station', value: 4 })]);
+});
+
 it('shows sixteen station calls and a separate Parking call for sixteen learned legs', async () => {
   const requests = [];
   let armed = false, target = 16;
@@ -803,6 +852,41 @@ it.each([
   expect(agv.stale).toBe(scenario === 'expired feedback');
   expect(app.text().split('Switch the AGV off. Switch the AGV on.')).toHaveLength(showPowerInstruction ? 2 : 1);
   expect(app.text()).not.toMatch(/press the green button/i);
+});
+
+it.each([
+  ['homed', true, false, false, .1, ''],
+  ['not homed', false, false, false, 0, 'home'],
+  ['not homed with AGV Stop', false, true, false, .1, 'stop'],
+  ['not homed with IPC Pause', false, false, true, .1, 'pause'],
+  ['below the configured floor', false, false, false, .1, '', 24, 25],
+  ['at the configured floor', false, false, false, .1, 'home', 25, 25],
+  ['below the hard floor with override', false, false, false, .1, '', 4, 20, 60],
+  ['at the hard floor with override', false, false, false, .1, 'home', 5, 20, 60],
+  ['missing battery feedback', false, false, false, .1, '', null],
+  ['out-of-range battery feedback', false, false, false, .1, '', 101],
+  ...[null, undefined, -1, '0', NaN, -Infinity, Infinity, 3, 60].flatMap(age => [
+    [`not homed at report age ${age}`, false, false, false, age, ''],
+    [`AGV Stop at report age ${age}`, false, true, false, age, ''],
+    [`IPC Pause at report age ${age}`, false, false, true, age, ''],
+  ]),
+])('shows the applicable recovery message when %s', async (
+  _name, arrived, commandStop, paused, age, expected, battery = 40, floor = 20, override = 0,
+) => {
+  const agv = await open(() => ({ executor_link: true, executor_reachable: true,
+    executor_health: { wired_link_managed: true, simulated: false },
+    status_time: stamp, status_age_s: age, connection_age_s: .1,
+    battery_floor: floor, low_battery_override_remaining_s: override,
+    status: { ...status, battery_percent: battery, station_arrival: arrived, command_stop: commandStop, paused } }), 'off');
+  await agv.refreshPorts();
+  const messages = app.text();
+  if (expected === 'home') {
+    expect(messages).toContain('Press the green button about 1 m before the station 1 double strip.');
+  } else {
+    expect(messages).not.toContain('Press the green button');
+  }
+  expect(messages.includes('Switch the AGV off. Switch the AGV on.')).toBe(expected === 'stop');
+  expect(messages.includes('Pause active. Verify that the AGV has stopped.')).toBe(expected === 'pause');
 });
 
 it('uses the managed Stop and disarmed speed procedures in the checklist', async () => {

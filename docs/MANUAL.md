@@ -27,6 +27,10 @@ the AGV Stop flag.
 
 ## AGV status and battery history
 
+The AGV controls give a recovery instruction when fresh feedback shows that
+the AGV needs to find the station 1 marker. A fresh report of an AGV Stop or
+Pause takes priority. Stale feedback hides the recovery instruction.
+
 **Heartbeat** shows the age of the last lease renewal that the IPC accepted.
 **Lease** shows the remaining IPC lease time. Both show a dash when the IPC
 does not answer. **Data age** continues to show the age of the last AGV

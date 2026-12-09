@@ -2,7 +2,7 @@
 import { selectOption } from './test-select';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import PrimeVue from 'primevue/config';
+import OpenVue from 'openvue/config';
 import AgvBluetooth from './AgvBluetooth.vue';
 
 let app;
@@ -16,7 +16,7 @@ async function openWithCachedStatus(station) {
     expect(path).toBe('/api/agv-bluetooth');
     return { ok: true, json: async () => ({ max_stations: station }) };
   }));
-  app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [PrimeVue] } });
+  app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [OpenVue] } });
   await flushPromises();
 }
 
@@ -47,7 +47,7 @@ it('reports BMS unavailable when the settings read succeeds but the BMS times ou
     return { ok: true, json: async () => ({ configured: true, connected: Boolean(action),
       active: Boolean(action), ...(action === 'read' ? { battery_bms: null } : {}) }) };
   }));
-  app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [PrimeVue] } });
+  app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [OpenVue] } });
   await flushPromises();
   await app.get('[data-ui="agv.bluetooth.connect"]').trigger('click');
   await flushPromises();
@@ -70,7 +70,7 @@ it('reviews old and new values before a confirmed write and closes the session',
       blocked: null, undo: null, max_stations: null,
       fields: [{ field: 'A7', name: 'Send 485 regularly', meaning: 'Example', value: 0, raw: '00 00', writable: true, minimum: 0, maximum: 1 }] }) };
   }));
-  app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [PrimeVue] } });
+  app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [OpenVue] } });
   await flushPromises();
   const click = async text => {
     await app.findAll('button').find(button => button.text().trim() === text).trigger('click');
@@ -113,7 +113,7 @@ it('requires review and confirmation to erase the route and displays the read-ba
       clear_result: body?.action === 'clear' ? { before: [2, 1], after: counts } : null,
     }) };
   }));
-  app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [PrimeVue] } });
+  app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [OpenVue] } });
   await flushPromises();
   const click = async selector => {
     await app.get(`[data-ui="agv.bluetooth.${selector}"]`).trigger('click');
@@ -144,7 +144,7 @@ it('shows why an action was refused and what to do next', async () => {
     ? { ok: false, status: 400, json: async () => ({ error: 'future_ble_code', code: 'future_ble_code',
       message: 'Reason reported: future_ble_code.', hint: 'Tell the technician.' }) }
     : { ok: true, json: async () => ({ configured: true, active: false }) }));
-  app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [PrimeVue] } });
+  app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [OpenVue] } });
   await flushPromises();
   await app.get('[data-ui="agv.bluetooth.connect"]').trigger('click');
   await flushPromises();
@@ -164,7 +164,7 @@ it('enables only a lower 7D speed on the managed Dev console', async () => {
     return { ok: true, json: async () => ({ configured: true, connected: Boolean(body), linked_speed: true,
       fields, blocked: 'Settings writes are available through Wired only on this installation.', route: { counts: [1, 0] } }) };
   }));
-  app = mount(AgvBluetooth, { props: { wiredOnly: true }, attachTo: document.body, global: { plugins: [PrimeVue] } });
+  app = mount(AgvBluetooth, { props: { wiredOnly: true }, attachTo: document.body, global: { plugins: [OpenVue] } });
   await flushPromises();
   await app.get('[data-ui="agv.bluetooth.connect"]').trigger('click');
   await flushPromises();
@@ -194,7 +194,7 @@ it('requires an operator at the e-stop before requesting read-only speed recover
       linked_speed_recovery_id: body?.action === 'recover' ? null : 'example-maintenance',
     }) };
   }));
-  app = mount(AgvBluetooth, { props: { wiredOnly: true }, attachTo: document.body, global: { plugins: [PrimeVue] } });
+  app = mount(AgvBluetooth, { props: { wiredOnly: true }, attachTo: document.body, global: { plugins: [OpenVue] } });
   await flushPromises();
   await app.get('[data-ui="agv.bluetooth.connect"]').trigger('click');
   await flushPromises();

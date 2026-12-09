@@ -1,11 +1,11 @@
 <script setup>
 import { computed, nextTick, ref, watch } from 'vue';
-import Card from 'primevue/card';
-import Dialog from 'primevue/dialog';
-import InputText from 'primevue/inputtext';
-import Message from 'primevue/message';
-import ProgressSpinner from 'primevue/progressspinner';
-import ToggleSwitch from 'primevue/toggleswitch';
+import Card from 'openvue/card';
+import Dialog from 'openvue/dialog';
+import InputText from 'openvue/inputtext';
+import Message from 'openvue/message';
+import ProgressSpinner from 'openvue/progressspinner';
+import ToggleSwitch from 'openvue/toggleswitch';
 import OperatorButton from './OperatorButton.vue';
 import StateIcon from './StateIcon.vue';
 import { ownerLabel } from './agvFeedback';

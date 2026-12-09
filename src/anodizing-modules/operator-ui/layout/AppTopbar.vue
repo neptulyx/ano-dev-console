@@ -1,8 +1,8 @@
 <!-- Adapted from Sakai Vue 5.0.0 (PrimeTek, MIT). See THIRD-PARTY-NOTICES.txt. -->
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import Button from 'primevue/button';
-import Tag from 'primevue/tag';
+import Button from 'openvue/button';
+import Tag from 'openvue/tag';
 
 const props = defineProps({ route: String });
 const header = ref();

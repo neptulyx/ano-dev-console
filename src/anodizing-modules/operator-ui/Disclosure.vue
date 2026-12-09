@@ -1,9 +1,9 @@
 <script setup>
 import { ref, watch } from 'vue';
-import Accordion from 'primevue/accordion';
-import AccordionContent from 'primevue/accordioncontent';
-import AccordionHeader from 'primevue/accordionheader';
-import AccordionPanel from 'primevue/accordionpanel';
+import Accordion from 'openvue/accordion';
+import AccordionContent from 'openvue/accordioncontent';
+import AccordionHeader from 'openvue/accordionheader';
+import AccordionPanel from 'openvue/accordionpanel';
 
 const props = defineProps({ open: Boolean, toggleId: String, toggleKey: [String, Number] });
 const emit = defineEmits(['toggle']);

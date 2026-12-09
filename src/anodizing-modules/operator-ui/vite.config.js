@@ -7,7 +7,7 @@ import { defineConfig } from 'vite';
 const output = fileURLToPath(new URL('../app/anodizing_web/operator_dist/', import.meta.url));
 export default defineConfig({
   base: '/dev/',
-  resolve: { dedupe: ['vue', 'primevue'] },
+  resolve: { dedupe: ['vue', 'openvue'] },
   plugins: [
     vue(),
     tailwindcss(),
@@ -19,5 +19,6 @@ export default defineConfig({
       },
     },
   ],
+  test: { setupFiles: ['./test-setup.js'] },
   build: { outDir: output, emptyOutDir: true, assetsInlineLimit: 0 },
 });

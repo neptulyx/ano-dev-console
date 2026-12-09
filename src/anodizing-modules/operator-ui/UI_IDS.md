@@ -5,7 +5,7 @@ Generated from `ui-ids.json` with `node generate-ui-ids.mjs`.
 Open `/dev/?ui=ids` to label the visible controls and panels. Put the query before the route hash, for example `/dev/?ui=ids#/agv`.
 Use the ID when requesting a UI change, for example “make `agv.stop` bigger”.
 Select one item in a repeated control by its key, for example `[data-ui="agv.call.station"][data-ui-key="2"]`.
-Some keys identify records or choices from the current data. PrimeVue select options use `select.option` and the option value.
+Some keys identify records or choices from the current data. OpenVue select options use `select.option` and the option value.
 
 175 registered IDs.
 
@@ -185,4 +185,4 @@ Some keys identify records or choices from the current data. PrimeVue select opt
 | `operator.readonly` | Read-only operator mode notice | [StopBar.vue](StopBar.vue) |
 | `safety.controls.open` | Open AGV controls on a narrow screen | [StopBar.vue](StopBar.vue) |
 | `safety.panel` | Urgent controls | [StopBar.vue](StopBar.vue) |
-| `select.option` | One option in an open PrimeVue selection list | [main.js](main.js) |
+| `select.option` | One option in an open OpenVue selection list | [main.js](main.js) |

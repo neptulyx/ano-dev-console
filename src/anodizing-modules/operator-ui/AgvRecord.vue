@@ -1,21 +1,21 @@
 <script setup>
 import { downloadBlob } from './api';
 import { computed, ref } from 'vue';
-import Accordion from 'primevue/accordion';
-import AccordionContent from 'primevue/accordioncontent';
-import AccordionHeader from 'primevue/accordionheader';
-import AccordionPanel from 'primevue/accordionpanel';
-import Button from 'primevue/button';
-import Column from 'primevue/column';
-import ConfirmDialog from 'primevue/confirmdialog';
-import DataTable from 'primevue/datatable';
-import InputText from 'primevue/inputtext';
-import Message from 'primevue/message';
-import Panel from 'primevue/panel';
-import Select from 'primevue/select';
-import Tag from 'primevue/tag';
-import Textarea from 'primevue/textarea';
-import { useConfirm } from 'primevue/useconfirm';
+import Accordion from 'openvue/accordion';
+import AccordionContent from 'openvue/accordioncontent';
+import AccordionHeader from 'openvue/accordionheader';
+import AccordionPanel from 'openvue/accordionpanel';
+import Button from 'openvue/button';
+import Column from 'openvue/column';
+import ConfirmDialog from 'openvue/confirmdialog';
+import DataTable from 'openvue/datatable';
+import InputText from 'openvue/inputtext';
+import Message from 'openvue/message';
+import Panel from 'openvue/panel';
+import Select from 'openvue/select';
+import Tag from 'openvue/tag';
+import Textarea from 'openvue/textarea';
+import { useConfirm } from 'openvue/useconfirm';
 import {
   checklistFor, checklistCommands, checklistMarkable, checklistNotes, saveChecklistNotes,
   connectionKeyFor, exportRecord, foundFields,

@@ -2,9 +2,9 @@
 import bridge from '../app/anodizing_web/web/operator-auth.js?raw';
 import { afterEach, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
-import PrimeVue from 'primevue/config';
-import ConfirmationService from 'primevue/confirmationservice';
-import ToastService from 'primevue/toastservice';
+import OpenVue from 'openvue/config';
+import ConfirmationService from 'openvue/confirmationservice';
+import ToastService from 'openvue/toastservice';
 import App from '../../../calibration/src/anodizing-modules/operator-ui/App.vue';
 
 let app, listeners = [];
@@ -42,7 +42,7 @@ it.each(['/calibration', '/teaching', '/pick-place'])('Escape sends one priority
   });
   installBridge();
   document.dispatchEvent(new Event('DOMContentLoaded'));
-  app = mount(App, { attachTo: document.body, global: { plugins: [PrimeVue, ConfirmationService, ToastService], stubs: { CalibrationPage: true, TeacherPage: true, PickPlacePage: true } } });
+  app = mount(App, { attachTo: document.body, global: { plugins: [OpenVue, ConfirmationService, ToastService], stubs: { CalibrationPage: true, TeacherPage: true, PickPlacePage: true } } });
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true }));
   await flushPromises();
@@ -72,7 +72,7 @@ it.each([
   });
   installBridge();
   document.dispatchEvent(new Event('DOMContentLoaded'));
-  app = mount(App, { attachTo: document.body, global: { plugins: [PrimeVue, ConfirmationService, ToastService], stubs: { CalibrationPage: true, TeacherPage: true, PickPlacePage: true } } });
+  app = mount(App, { attachTo: document.body, global: { plugins: [OpenVue, ConfirmationService, ToastService], stubs: { CalibrationPage: true, TeacherPage: true, PickPlacePage: true } } });
   await flushPromises();
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', repeat: true }));
@@ -103,7 +103,7 @@ it('shows an unconfirmed active-job Stop while keeping the HTTP response readabl
   const response = await window.fetch('/api/teacher-control', { method: 'POST', body: JSON.stringify({ action: 'stop' }) });
   expect(response.ok).toBe(false);
   expect(await response.json()).toMatchObject({ stop_unconfirmed: true });
-  app = mount(App, { attachTo: document.body, global: { plugins: [PrimeVue, ConfirmationService, ToastService], stubs: { CalibrationPage: true, TeacherPage: true, PickPlacePage: true } } });
+  app = mount(App, { attachTo: document.body, global: { plugins: [OpenVue, ConfirmationService, ToastService], stubs: { CalibrationPage: true, TeacherPage: true, PickPlacePage: true } } });
   await flushPromises();
   await app.get('#agv-stop-teacher').trigger('click');
   await flushPromises();

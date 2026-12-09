@@ -1,31 +1,31 @@
 <script setup>
 import Disclosure from './Disclosure.vue';
 import { computed, nextTick, ref, watch } from 'vue';
-import Accordion from 'primevue/accordion';
-import AccordionContent from 'primevue/accordioncontent';
-import AccordionHeader from 'primevue/accordionheader';
-import AccordionPanel from 'primevue/accordionpanel';
-import Button from 'primevue/button';
-import Tabs from 'primevue/tabs';
-import TabPanels from 'primevue/tabpanels';
-import TabPanel from 'primevue/tabpanel';
-import TabList from 'primevue/tablist';
-import Tab from 'primevue/tab';
-import Badge from 'primevue/badge';
-import Card from 'primevue/card';
-import InputNumber from 'primevue/inputnumber';
-import InputText from 'primevue/inputtext';
-import Message from 'primevue/message';
-import ProgressSpinner from 'primevue/progressspinner';
-import Select from 'primevue/select';
-import Tag from 'primevue/tag';
-import ToggleSwitch from 'primevue/toggleswitch';
+import Accordion from 'openvue/accordion';
+import AccordionContent from 'openvue/accordioncontent';
+import AccordionHeader from 'openvue/accordionheader';
+import AccordionPanel from 'openvue/accordionpanel';
+import Button from 'openvue/button';
+import Tabs from 'openvue/tabs';
+import TabPanels from 'openvue/tabpanels';
+import TabPanel from 'openvue/tabpanel';
+import TabList from 'openvue/tablist';
+import Tab from 'openvue/tab';
+import Badge from 'openvue/badge';
+import Card from 'openvue/card';
+import InputText from 'openvue/inputtext';
+import Message from 'openvue/message';
+import ProgressSpinner from 'openvue/progressspinner';
+import Select from 'openvue/select';
+import Tag from 'openvue/tag';
+import ToggleSwitch from 'openvue/toggleswitch';
 import OperatorButton from './OperatorButton.vue';
 import StateIcon from './StateIcon.vue';
 import AgvRecord from './AgvRecord.vue';
 import AgvBluetooth from './AgvBluetooth.vue';
 import AgvBatteryHistory from './AgvBatteryHistory.vue';
 import { simulationEnabled } from './api';
+import { commandNumber } from './commandNumber';
 import { usePageTab } from './usePageTab';
 import { batteryMeter } from '../app/anodizing_web/agv_assets/indicators.mjs';
 import { learnedRange, ownerLabel, stationReport, teachStations } from './agvFeedback';
@@ -73,6 +73,15 @@ const activeJob = computed(() => ['waiting', 'accepted', 'running'].includes(agv
   ? agv.state.executor_job : null);
 const confirmation = ref(null);
 const confirmationHeading = ref(null);
+const typedStation = () => commandNumber(agv.form.station, 1, maximum.value);
+const confirmedStationReason = computed(() => {
+  const request = confirmation.value;
+  if (!request) return '';
+  if (request.control === 'call_station' && typedStation() !== request.station) {
+    return 'Cancel and review the current station number.';
+  }
+  return agv.commandReason('call_station', request.station);
+});
 watch(tab, value => { if (value !== 'stations') confirmation.value = null; }, { flush: 'sync' });
 watch([() => agv.haltRevision, () => agv.state.executor_boot, () => agv.state.executor_session,
   () => agv.state.stop_generation, () => agv.state.connection_id, () => agv.state.stop_unconfirmed,
@@ -82,17 +91,27 @@ watch([() => agv.haltRevision, () => agv.state.executor_boot, () => agv.state.ex
 }, { flush: 'sync' });
 watch(() => agv.pausedTarget, () => { confirmation.value = null; }, { flush: 'sync' });
 
-function requestStation(station, control) {
+function requestStation(station, control = 'call_station') {
+  if (control === 'call_station') {
+    station = typedStation();
+    if (!Number.isFinite(station)) return;
+  }
   if (!agv.manualTravel) return agv.send('call_station', control, station);
   if (agv.commandReason('call_station', station)) return;
   confirmation.value = { station, control };
   nextTick(() => confirmationHeading.value?.focus());
 }
 
+function stepEntry(field, direction) {
+  const raw = agv.form[field];
+  const value = raw === '' ? 0 : commandNumber(raw, 0, Number.MAX_SAFE_INTEGER);
+  if (Number.isFinite(value)) agv.form[field] = String(Math.max(0, value + direction));
+}
+
 function confirmStation() {
   const request = confirmation.value;
+  if (!request || !agv.manualTravel || confirmedStationReason.value) return;
   confirmation.value = null;
-  if (!request || !agv.manualTravel) return;
   const { station, control } = request;
   return agv.send('call_station', control, station, false, {
     id: crypto.randomUUID().replaceAll('-', ''), station, confirmed_at: Date.now() / 1000,
@@ -227,9 +246,16 @@ const portOptions = computed(() => agv.ports.map(({ device, description }) => ({
 const movement = ['forward', 'reverse'];
 const inquiry = ['query_status', 'read_speed'];
 const speedCap = computed(() => agv.state.executor_link && agv.state.executor_health?.wired_speed_cap_m_h);
+const typedSpeed = () => commandNumber(agv.form.speed, 500, speedCap.value);
 const speedReview = ref(null);
 const speedOperator = ref('');
 const speedHeading = ref(null);
+const confirmSpeedReason = computed(() => {
+  const review = speedReview.value;
+  if (!review) return '';
+  if (review.id === 'set_speed' && typedSpeed() !== review.value) return 'Cancel and review the current speed.';
+  return agv.commandReason('set_speed', review.value);
+});
 const speedContext = computed(() => [
   agv.state.executor_boot, agv.state.executor_session, agv.state.stop_generation,
   agv.state.connection_id, agv.state.owner, agv.haltRevision,
@@ -242,7 +268,11 @@ function cancelSpeed() {
   speedReview.value = null;
   speedOperator.value = '';
 }
-function reviewSpeed(value, id) {
+function reviewSpeed(value, id = 'set_speed') {
+  if (id === 'set_speed') {
+    value = typedSpeed();
+    if (!Number.isFinite(value)) return;
+  }
   if (agv.commandReason('set_speed', value)) return;
   speedReview.value = { value, id, executor_boot: agv.state.executor_boot,
     executor_session: agv.state.executor_session, stop_generation: agv.state.stop_generation,
@@ -250,7 +280,7 @@ function reviewSpeed(value, id) {
   nextTick(() => speedHeading.value?.focus());
 }
 function confirmSpeed() {
-  if (!speedReview.value || !speedOperator.value.trim() || agv.commandReason('set_speed', speedReview.value.value)) return;
+  if (!speedReview.value || !speedOperator.value.trim() || confirmSpeedReason.value) return;
   const { id, ...review } = speedReview.value;
   const operator = speedOperator.value.trim();
   cancelSpeed();
@@ -502,7 +532,7 @@ function requestSilence(event) {
                   <div class="field-row">
                     <OperatorButton explain id="confirm-station" data-ui="agv.call.confirm"
                       :label="confirmation.control === 'resume' ? 'Confirm and resume' : 'Confirm and call'"
-                      :why="agv.commandReason('call_station', confirmation.station)" @press="confirmStation" />
+                      :why="confirmedStationReason" @press="confirmStation" />
                     <OperatorButton explain id="cancel-station" data-ui="agv.call.cancel" label="Cancel" @press="confirmation = null" />
                   </div>
                 </section>
@@ -522,11 +552,11 @@ function requestSilence(event) {
                   @press="requestStation(parking, 'station-' + parking)" />
                 <div v-if="agv.commands.has('call_station') && !standard && !zero" class="field-row">
                   <label for="agv-manual-station">Manual station number{{ maximum ? ` (1–${maximum})` : '' }}
-                    <InputNumber :pt="{ pcInputText: { root: { 'data-ui': 'agv.call.number' } } }" input-id="agv-manual-station" v-model="agv.form.station" fluid :use-grouping="false"
-                      @input="agv.form.station = $event.value" />
+                    <InputText data-ui="agv.call.number" id="agv-manual-station" v-model="agv.form.station" inputmode="numeric" fluid
+                      @keydown.up.prevent="stepEntry('station', 1)" @keydown.down.prevent="stepEntry('station', -1)" />
                   </label>
-                  <OperatorButton explain data-ui="agv.call.submit" id="call_station" label="Call station" :why="agv.commandReason('call_station', agv.form.station)"
-                    :outcome="agv.feedback('call_station')" @press="requestStation(agv.form.station, 'call_station')" />
+                  <OperatorButton explain data-ui="agv.call.submit" id="call_station" label="Call station" :why="agv.commandReason('call_station', typedStation())"
+                    :outcome="agv.feedback('call_station')" @press="requestStation()" />
                 </div>
               </template>
               </Card>
@@ -579,9 +609,9 @@ function requestSilence(event) {
                               :disabled="Boolean(agv.connectionLocked)" aria-describedby="link-lock" />
                           </label>
                           <label v-if="agv.form.mode === 'simulator'" for="agv-stations-config">Simulator stations (0–255)
-                            <InputNumber input-id="agv-stations-config" v-model="agv.form.stations" fluid :use-grouping="false"
-                              :disabled="Boolean(agv.connectionLocked)" :pt="{ pcInputText: { root: { 'data-ui': 'agv.link.simulator.stations', 'aria-describedby': 'link-lock' } } }"
-                              @input="agv.form.stations = $event.value" />
+                            <InputText data-ui="agv.link.simulator.stations" id="agv-stations-config" v-model="agv.form.stations" inputmode="numeric" fluid
+                              :disabled="Boolean(agv.connectionLocked)" aria-describedby="link-lock"
+                              @keydown.up.prevent="stepEntry('stations', 1)" @keydown.down.prevent="stepEntry('stations', -1)" />
                           </label>
                         </div>
                       </AccordionContent>
@@ -622,10 +652,11 @@ function requestSilence(event) {
                   <p v-if="!speedCap">Setting speed requires the IPC job gateway.</p>
                   <div v-if="speedCap && agv.commands.has('set_speed')" class="field-row">
                     <label for="agv-speed">Set speed (500–{{ speedCap }} m/h)
-                      <InputNumber :pt="{ pcInputText: { root: { 'data-ui': 'agv.speed.input' } } }" input-id="agv-speed" v-model="agv.form.speed" :use-grouping="false" fluid @input="agv.form.speed = $event.value" />
+                      <InputText data-ui="agv.speed.input" id="agv-speed" v-model="agv.form.speed" inputmode="numeric" fluid
+                        @keydown.up.prevent="stepEntry('speed', 1)" @keydown.down.prevent="stepEntry('speed', -1)" />
                     </label>
-                    <OperatorButton explain data-ui="agv.speed.set" id="set_speed" label="Set speed" :why="agv.commandReason('set_speed', agv.form.speed)"
-                      :outcome="agv.feedback('set_speed')" @press="reviewSpeed(agv.form.speed, 'set_speed')" />
+                    <OperatorButton explain data-ui="agv.speed.set" id="set_speed" label="Set speed" :why="agv.commandReason('set_speed', typedSpeed())"
+                      :outcome="agv.feedback('set_speed')" @press="reviewSpeed()" />
                   </div>
                   <div v-if="speedCap && agv.commands.has('set_speed')" class="controls">
                     <OperatorButton explain data-ui="agv.speed.preset" :data-ui-key="speed" v-for="speed in [500, 1000, 1500]" :id="'speed-' + speed" :key="speed" :label="speedText(speed)"
@@ -644,7 +675,7 @@ function requestSilence(event) {
                     <InputText id="wired-speed-operator" v-model="speedOperator" data-ui="agv.speed.operator" maxlength="80" autocomplete="off" />
                     <div class="controls">
                       <OperatorButton explain id="wired-speed-confirm" data-ui="agv.speed.confirm" label="Confirm and set speed"
-                        :why="agv.commandReason('set_speed', speedReview.value) || (!speedOperator.trim() ? 'Enter the operator name.' : '')"
+                        :why="confirmSpeedReason || (!speedOperator.trim() ? 'Enter the operator name.' : '')"
                         @press="confirmSpeed" />
                       <OperatorButton explain id="wired-speed-cancel" data-ui="agv.speed.cancel" label="Cancel" @press="cancelSpeed" />
                     </div>

@@ -871,7 +871,7 @@
   },
   {
     "id": "select.option",
-    "description": "One option in an open PrimeVue selection list",
+    "description": "One option in an open OpenVue selection list",
     "component": "main.js"
   }
 ]
