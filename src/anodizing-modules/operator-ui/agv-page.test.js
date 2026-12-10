@@ -299,11 +299,26 @@ it('shows AGV Stop recovery, manual move and position loss', async () => {
     executor_stop: { trigger: { code: 'position_lost', station: 11 } },
     manual_move: { active: false, interrupted: true, station: 1 },
     status: { ...status, command_stop: true } }), 'off');
-  expect(app.text()).toContain('Position lost');
-  expect(app.text()).toContain('Re-home');
-  expect(app.get('#agv-alarms').text()).toContain('Switch the AGV off. Switch the AGV on.');
+  const banner = app.get('#agv-position-lost');
+  expect(banner.text()).toContain('Position lost at station 11.');
+  expect(banner.text()).toContain('Follow the homing steps on the IPC status screen.');
+  expect(banner.find('button').exists()).toBe(false);
+  expect(app.get('#agv-alarms').text()).toContain('AGV stopped by its own controls');
+  expect(app.get('#agv-alarms').text()).not.toContain('Switch the AGV off.');
   expect(app.text()).toContain('Manual move (not from IPC)');
   expect(app.text()).toContain('interrupted, now at station 1');
+});
+
+it('keeps the position loss banner until the executor clears the latch', async () => {
+  let positionLost = true;
+  const agv = await open(() => ({ executor_link: true, executor_reachable: true, position_lost: positionLost,
+    executor_stop: { trigger: { code: 'operator_stop' } } }), 'off');
+  expect(app.get('#agv-position-lost').text()).toContain('Position lost.');
+  expect(app.get('#agv-position-lost').text()).not.toContain('Operator Stop');
+
+  positionLost = false;
+  await agv.refreshPorts();
+  expect(app.find('#agv-position-lost').exists()).toBe(false);
 });
 
 it('keeps the AGV readouts and ownership visible as tabs switch and persists the selected tab', async () => {

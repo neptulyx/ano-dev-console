@@ -318,6 +318,16 @@ class Handler(calibration_server.Handler):
             sample = link.state_sample() if link else (None, None, None, False, None, False, None, None, None, now, 0, 0)
             result = operator_state.project(sample, (), now)
             return self.reply(200, dict(result, line_link=link.line_link.state if link else None))
+        if path == '/api/ur-power':
+            link = self.server.executor_link
+            if link is not None:
+                try:
+                    # A failed UR10e status read does not change AGV reachability.
+                    status = link.client('ur-power')
+                    return self.reply(200, {key: status[key] for key in ('reachable', 'mode', 'program_state')})
+                except (OSError, ValueError):
+                    pass
+            return self.reply(503, {'error': 'UR10e status is unavailable.'})
         if path == '/api/agv-battery-history':
             link = getattr(self.server, 'executor_link', None)
             if link is not None:

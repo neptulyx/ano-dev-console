@@ -433,3 +433,44 @@ def test_failed_ipc_poll_clears_heartbeat_and_lease_readings(tmp_path, monkeypat
     assert state['executor_reachable'] is False
     assert state['status_age_s'] == 501
     assert (state['heartbeat_age_s'], state['lease_remaining_s']) == (None, None)
+
+
+@pytest.mark.parametrize('available', (True, False))
+def test_ur_power_is_read_only_even_for_an_enrolled_operator(tmp_path, monkeypatch, available):
+    from anodizing_web import ipc_client
+
+    status = dict(reachable=True, mode='IDLE', program_state='STOPPED')
+    requests = []
+
+    class Connection:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def request(self, method, path, payload, headers):
+            self.ur = path.startswith('/v1/ur-')
+            if self.ur:
+                requests.append((method, path, payload, headers.get('Authorization')))
+
+        def getresponse(self):
+            if not self.ur:
+                raise OSError('IPC simulator is offline.')
+            response = BytesIO(json.dumps(status if available else {'error': 'Unknown route.'}).encode())
+            response.status = 200 if available else 404
+            return response
+
+        def close(self):
+            pass
+
+    key_file = tmp_path / 'operator-test.key'
+    key_file.touch(mode=0o600)
+    key_file.write_text('example_test_key_' * 3)
+    monkeypatch.setattr(ipc_client, 'HTTPConnection', Connection)
+    client = ipc_client.OperatorApp(18875, 'fixture-service-key')
+    with Server(0, tmp_path / 'data', executor_client=client, operator_key_file=key_file) as server:
+        with running_console(server) as call:
+            assert call('/api/ur-power') == ((200, status) if available else
+                                            (503, {'error': 'UR10e status is unavailable.'}))
+            assert call('/api/ur-power', {'action': 'shutdown'})[0] == 403
+            monkeypatch.setattr(Handler, 'operator_has_key', lambda _: True)
+            assert call('/api/ur-power', {'action': 'shutdown'})[0] == 404
+    assert requests == [('GET', '/v1/ur-power', None, 'Bearer fixture-service-key')]

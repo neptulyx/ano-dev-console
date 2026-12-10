@@ -13,7 +13,7 @@ import AgvOwnership from './AgvOwnership.vue';
 import AgvIndicators from './AgvIndicators.vue';
 import OperatorButton from './OperatorButton.vue';
 import StateIcon from './StateIcon.vue';
-import { REHOME, manualMoveText, pausedCallHint, recoveryText as recoveryHint, stopReason } from '../app/anodizing_web/agv_assets/indicators.mjs';
+import { DEVICE_STOP, manualMoveText, pausedCallHint, recoveryText as recoveryHint, stopReason } from '../app/anodizing_web/agv_assets/indicators.mjs';
 
 const props = defineProps({
   agv: { type: Object, required: true },
@@ -132,9 +132,16 @@ const stoppedAndClear = computed(() => {
     freshReport.actual_speed_m_h === 0 && freshReport.fault_code === 0 && freshReport.obstacle_stop === false;
 });
 const stopped = computed(() => stoppedAndClear.value && props.agv.state.executor_stop?.confirmed === true);
-const recoveryText = computed(() => recoveryHint(props.agv.recoveryReport,
-  props.agv.managedLink && stoppedAndClear.value && !stopped.value && !props.agv.state.arming &&
-  !props.agv.state.manual_move?.active, props.agv.lowBatteryRemaining ? 5 : props.agv.state.battery_floor));
+const positionLostReason = computed(() => {
+  const trigger = props.agv.state.executor_stop?.trigger;
+  return trigger?.code === 'position_lost' ? stopReason(trigger) : 'Position lost';
+});
+const recoveryText = computed(() => {
+  const { state, recoveryReport, managedLink, lowBatteryRemaining } = props.agv;
+  if (state.position_lost) return recoveryReport?.command_stop === true ? DEVICE_STOP : '';
+  return recoveryHint(recoveryReport, managedLink && stoppedAndClear.value && !stopped.value &&
+    !state.arming && !state.manual_move?.active, lowBatteryRemaining ? 5 : state.battery_floor);
+});
 const paused = computed(() => stoppedAndClear.value && props.agv.managedLink && props.agv.freshReport.paused === true);
 const manualMove = computed(() => props.agv.freshReport ? manualMoveText(props.agv.state.manual_move) : '');
 const readStopOnly = computed(() => reconnectingStop.value &&
@@ -247,7 +254,6 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
         </Message>
         <Message v-if="!stopUnconfirmed && agv.state.executor_stop?.stop_proof === 'staffed' &&
           agv.state.executor_stop.confirmed === true" severity="info">Staff confirmed the last Stop.</Message>
-        <Message v-if="agv.state.position_lost" severity="error">{{ REHOME }}</Message>
         <Message v-if="agv.state.executor_stop?.trigger?.code === 'agv_did_not_start'" severity="warn">
           Check the AGV and its controls. Review the Stop before trying again.
         </Message>
@@ -266,6 +272,9 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
         <Message v-for="{ text, tone } in alarms" :key="text" :severity="tone === 'failed' ? 'error' : 'warn'"
           :pt="{ root: { class: 'alarm', 'data-state': tone, role: null, 'aria-live': null, 'aria-atomic': null }, transition: { css: false } }">
           <StateIcon :tone="tone" />{{ text }}
+        </Message>
+        <Message v-if="agv.state.position_lost" id="agv-position-lost" severity="error">
+          <strong>{{ positionLostReason }}.</strong> Follow the homing steps on the IPC status screen.
         </Message>
       </div>
       <AgvOwnership v-if="!narrow" :key="route" :agv="agv" :full="showOwnership"

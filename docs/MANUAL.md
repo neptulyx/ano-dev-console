@@ -23,7 +23,11 @@ requires a compatible IPC operator snapshot. The IPC setting
 `ANODIZING_DEV_ACK_RESET=1` enables this action and **Reset AGV link**.
 If the console tells you to switch the AGV off and on, follow the site
 procedure. The console shows that instruction while fresh feedback reports
-the AGV Stop flag.
+the AGV Stop flag unless the IPC reports position loss.
+
+The Dev console shows **Position lost** while the IPC reports the latch.
+The banner includes the station if the Stop receipt gives one. Follow the
+homing steps on the IPC status screen.
 
 ## AGV status and battery history
 
@@ -39,6 +43,14 @@ report when available.
 The battery charts cover 24 hours and ten days. The dashed line marks the
 configured battery floor. A green line below each chart marks estimated
 charging based on increases in battery percentage.
+
+## UR10e status
+
+The Dev console exposes a read-only `GET /api/ur-power` route for the
+dashboard connection, robot mode, and program state. The route reads from
+the keyed IPC `GET /v1/ur-power` route and returns HTTP 503 if the IPC
+cannot provide the status. The AGV page does not poll UR10e status. Follow
+the power steps on the IPC status screen.
 
 ## Setup
 

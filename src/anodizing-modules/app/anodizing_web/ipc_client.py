@@ -238,6 +238,8 @@ def _validate_reply(operation, value):
                 raise ValueError('Malformed manual travel battery floor.')
     elif operation == 'heartbeat':
         _reply_fields(value, lease_valid=(bool,), boot=(str,))
+    elif operation == 'ur-power':
+        _reply_fields(value, reachable=(bool,), mode=(str, empty), program_state=(str, empty))
     elif operation == 'bms-sample':
         _reply_fields(value, recorded=(bool,))
     elif operation == 'bluetooth_speed':
@@ -424,14 +426,14 @@ class Client(JobClient):
         headers = {'Authorization': 'Bearer ' + self.key}
         if self.owner_id is not None:
             headers['X-Client-Owner'] = self.owner_id
-        method = 'GET' if operation in READS else 'POST'
+        method = 'GET' if operation in READS or operation == 'ur-power' else 'POST'
         payload = None
         if method == 'POST':
             payload = json.dumps(body or {}, allow_nan=False)
             headers['Content-Type'] = 'application/json'
         elif body:
             path += '?' + urlencode(body)
-        timeout = {'status_read': 5, 'wired_speed': 17, 'reset_ack': 17, 'bluetooth_speed': 12}.get(operation, .8)
+        timeout = {'status_read': 5, 'wired_speed': 17, 'reset_ack': 17, 'bluetooth_speed': 12, 'ur-power': 2}.get(operation, .8)
         conn = (HTTPSConnection(self.host, self.port, timeout=timeout, context=self.tls) if self.tls is not None
                 else HTTPConnection(self.host, self.port, timeout=timeout))
         try:
