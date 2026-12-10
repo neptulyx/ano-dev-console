@@ -795,6 +795,11 @@
     "component": "AgvPage.vue"
   },
   {
+    "id": "agv.ur.status.panel",
+    "description": "UR10e status panel",
+    "component": "AgvPage.vue"
+  },
+  {
     "id": "layout.header",
     "description": "Header",
     "component": "layout/AppTopbar.vue"

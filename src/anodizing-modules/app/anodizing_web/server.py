@@ -324,7 +324,8 @@ class Handler(calibration_server.Handler):
                 try:
                     # A failed UR10e status read does not change AGV reachability.
                     status = link.client('ur-power')
-                    return self.reply(200, {key: status[key] for key in ('reachable', 'mode', 'program_state')})
+                    fields = ('reachable', 'mode', 'program_state', 'block')
+                    return self.reply(200, {key: status[key] for key in fields if key in status})
                 except (OSError, ValueError):
                     pass
             return self.reply(503, {'error': 'UR10e status is unavailable.'})

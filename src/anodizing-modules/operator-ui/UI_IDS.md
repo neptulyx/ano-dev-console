@@ -7,7 +7,7 @@ Use the ID when requesting a UI change, for example “make `agv.stop` bigger”
 Select one item in a repeated control by its key, for example `[data-ui="agv.call.station"][data-ui-key="2"]`.
 Some keys identify records or choices from the current data. OpenVue select options use `select.option` and the option value.
 
-175 registered IDs.
+176 registered IDs.
 
 | ID | Description | Source |
 | --- | --- | --- |
@@ -170,6 +170,7 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `agv.tabs.details` | Machine details and log tab | [AgvPage.vue](AgvPage.vue) |
 | `agv.tabs.speed` | Speed and settings tab | [AgvPage.vue](AgvPage.vue) |
 | `agv.tabs.stations` | Stations and move tab | [AgvPage.vue](AgvPage.vue) |
+| `agv.ur.status.panel` | UR10e status panel | [AgvPage.vue](AgvPage.vue) |
 | `layout.header` | Header | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
 | `layout.home` | Dev console | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
 | `layout.main` | Main | [layout/AppLayout.vue](layout/AppLayout.vue) |

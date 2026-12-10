@@ -435,11 +435,17 @@ def test_failed_ipc_poll_clears_heartbeat_and_lease_readings(tmp_path, monkeypat
     assert (state['heartbeat_age_s'], state['lease_remaining_s']) == (None, None)
 
 
-@pytest.mark.parametrize('available', (True, False))
-def test_ur_power_is_read_only_even_for_an_enrolled_operator(tmp_path, monkeypatch, available):
+@pytest.mark.parametrize(('available', 'power_block'), (
+    (True, None),
+    (True, 'The UR10e program is paused.'),
+    (False, None),
+))
+def test_ur_power_is_read_only_even_for_an_enrolled_operator(tmp_path, monkeypatch, available, power_block):
     from anodizing_web import ipc_client
 
     status = dict(reachable=True, mode='IDLE', program_state='STOPPED')
+    if power_block is not None:
+        status.update(program_state='PAUSED', block=power_block)
     requests = []
 
     class Connection:

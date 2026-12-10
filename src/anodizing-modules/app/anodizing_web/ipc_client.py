@@ -240,6 +240,8 @@ def _validate_reply(operation, value):
         _reply_fields(value, lease_valid=(bool,), boot=(str,))
     elif operation == 'ur-power':
         _reply_fields(value, reachable=(bool,), mode=(str, empty), program_state=(str, empty))
+        if 'block' in value:
+            _reply_fields(value, block=(str,))
     elif operation == 'bms-sample':
         _reply_fields(value, recorded=(bool,))
     elif operation == 'bluetooth_speed':

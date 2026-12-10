@@ -24,7 +24,7 @@ import StateIcon from './StateIcon.vue';
 import AgvRecord from './AgvRecord.vue';
 import AgvBluetooth from './AgvBluetooth.vue';
 import AgvBatteryHistory from './AgvBatteryHistory.vue';
-import { simulationEnabled } from './api';
+import { request, simulationEnabled } from './api';
 import { commandNumber } from './commandNumber';
 import { usePageTab } from './usePageTab';
 import { batteryMeter } from '../app/anodizing_web/agv_assets/indicators.mjs';
@@ -39,6 +39,24 @@ const { agv, linkLost } = defineProps({
   linkLost: Boolean,
 });
 const tab = usePageTab('agv', ['overview', 'stations', 'connection', 'speed', 'bluetooth', 'details']);
+const urState = ref(null);
+watch(tab, (value, _, onCleanup) => {
+  if (value !== 'details') return;
+  let active = true;
+  let timer;
+  async function refreshUrStatus() {
+    const state = await request('/api/ur-power', null, 3000).catch(() => null);
+    if (!active) return;
+    urState.value = state;
+    timer = setTimeout(refreshUrStatus, 1500);
+  }
+  onCleanup(() => {
+    active = false;
+    clearTimeout(timer);
+    urState.value = null;
+  });
+  void refreshUrStatus();
+}, { immediate: true });
 const bluetoothWarning = ref(false);
 watch(tab, value => { if (value !== 'bluetooth') bluetoothWarning.value = false; });
 const status = computed(() => agv.freshReport);
@@ -705,6 +723,18 @@ function requestSilence(event) {
                 @warning="bluetoothWarning = $event" />
             </TabPanel>
             <TabPanel value="details" class="agv-main">
+              <Card data-ui="agv.ur.status.panel" class="panel agv-surface" aria-labelledby="ur-status-heading">
+                <template #title><h2 id="ur-status-heading">UR10e status</h2></template>
+                <template #content>
+                  <dl class="capabilities">
+                    <dt>UR10e dashboard</dt><dd>{{ urState ? (urState.reachable ? 'Connected' : 'Disconnected') : 'Unknown' }}</dd>
+                    <dt>Robot mode</dt><dd>{{ urState?.mode ?? 'Unknown' }}</dd>
+                    <dt>Program state</dt><dd>{{ urState?.program_state ?? 'Unknown' }}</dd>
+                  </dl>
+                  <p v-if="urState?.block">{{ urState.block }}</p>
+                  <p>Follow the power steps on the IPC status screen.</p>
+                </template>
+              </Card>
               <Accordion class="agv-disclosure">
                 <AccordionPanel data-ui="agv.status.details" value="details">
                   <AccordionHeader data-ui="agv.status.details.toggle">Machine details</AccordionHeader>

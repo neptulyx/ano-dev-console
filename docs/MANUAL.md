@@ -46,11 +46,15 @@ charging based on increases in battery percentage.
 
 ## UR10e status
 
-The Dev console exposes a read-only `GET /api/ur-power` route for the
-dashboard connection, robot mode, and program state. The route reads from
-the keyed IPC `GET /v1/ur-power` route and returns HTTP 503 if the IPC
-cannot provide the status. The AGV page does not poll UR10e status. Follow
-the power steps on the IPC status screen.
+On the AGV page, select **Machine details & log** to see **UR10e status**.
+The panel shows the dashboard connection, robot mode, and program state.
+If the IPC reports a power block, the panel shows its message.
+If the IPC cannot provide the status, the fields show **Unknown**.
+Follow the power steps on the IPC status screen.
+
+The panel reads the status only while this tab is open. It uses the
+read-only `GET /api/ur-power` route. The route reads from the keyed IPC
+`GET /v1/ur-power` route and returns HTTP 503 if the status is unavailable.
 
 ## Setup
 

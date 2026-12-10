@@ -33,7 +33,7 @@ async function open(respond = () => ({}), simulation = 'on') {
         { name: 'set_speed', motion: true, label: 'Set speed' },
         { name: 'call_station', motion: true, label: 'Call station' },
       ],
-      ...await respond(body),
+      ...await respond(body, path),
     };
     return { ok: !response.error, status: response.error ? 400 : 200, json: async () => response };
   }));
@@ -62,6 +62,34 @@ it('keeps the stop badge concise while retaining report and transport details', 
   expect(badge.attributes('aria-label')).toContain('last status report 2.1 s ago');
   expect(app.find('.pause-notice').exists()).toBe(false);
   expect(app.get('#agv-pause-why').text()).toBeTruthy();
+});
+
+it('shows the IPC power block when the UR10e dashboard is disconnected', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const block = 'The UR10e dashboard does not respond.';
+  let urState = { reachable: false, block };
+  const urRequests = () => fetch.mock.calls.filter(([path]) => path === '/api/ur-power');
+  await open((body, path) => path === '/api/ur-power' ? urState : {});
+  expect(urRequests()).toHaveLength(0);
+
+  await app.get('[data-ui="agv.tabs.details"]').trigger('click');
+  await flushPromises();
+  const panel = app.find('[data-ui="agv.ur.status.panel"]');
+  expect(panel.isVisible()).toBe(true);
+  expect(panel.text()).toContain('Disconnected');
+  expect(panel.text()).toContain(block);
+  const [[, options]] = urRequests();
+  expect(options.method ?? 'GET').toBe('GET');
+  expect(options.body).toBeUndefined();
+
+  urState = { reachable: true, mode: 'IDLE', program_state: 'STOPPED', block: '' };
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(panel.text()).toContain('Connected');
+  expect(panel.text()).not.toContain(block);
+
+  await app.get('[data-ui="agv.bluetooth.wiredtab"]').trigger('click');
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(urRequests()).toHaveLength(2);
 });
 
 it.each([
