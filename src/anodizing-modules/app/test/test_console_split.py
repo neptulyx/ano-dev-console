@@ -387,13 +387,14 @@ def test_managed_calibration_exposes_manual_capture_only_for_manual_jobs(action)
     assert result.get('auto_action') == (None if action == 'manual' else action)
 
 
-def test_module_defaults_use_the_installation_profile(console, tmp_path):
+@pytest.mark.parametrize('provider', ['basler', 'hikrobot'])
+def test_module_defaults_use_the_installation_profile(console, tmp_path, provider):
     root = tmp_path / 'data'
     (root / 'example-fit.json').write_text('{}')
     profile = {
         'calibration': {'session': 'sessions/example', 'camera_fps': 12, 'unused_field': 'ignore'},
         'teacher': {'project': 'teaching/example', 'calibration': 'example-fit.json',
-                    'robot_ip': '192.0.2.20', 'camera_provider': 'basler', 'tcp': [0.1] * 6,
+                    'robot_ip': '192.0.2.20', 'camera_provider': provider, 'tcp': [0.1] * 6,
                     'motion_model': 'full', 'target': {'board': 'Example board'}},
         'scene': {'tanks': [{'id': 'Tank01', 'anchor_m': [0, 0, 0]}]},
     }

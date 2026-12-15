@@ -12,6 +12,13 @@ You can request Stop before browser enrollment and after enrollment expires.
 If the Stop reply gives no confirmation, use the physical e-stops if necessary.
 Check the AGV and the robot before further work.
 
+The console saves unconfirmed Stop receipts. It checks the original
+request again after a restart. A later Stop can have a different ID.
+If **Stop unconfirmed** stays on the page, check the original request
+and the IPC status. If the console reports a file error, call a technician.
+Do not change the saved receipts. Position loss can keep the warning active
+after staff confirm Stop.
+
 The AGV page shows the cause when the link is lost. The recovery notice
 shows the recovery time for 30 seconds.
 
@@ -82,6 +89,12 @@ site profiles for managed PICK and PLACE. Select its inputs on the page.
 Use the `calibration` and `teacher` sections of the site profile to set
 installation defaults. Keep Teaching project, calibration, and board manifest
 paths inside the data directory.
+
+Use `calibration.robot_ip` and `teacher.robot_ip` for the robot address.
+Pick/place reads the address from the saved Teaching project. For a
+Hikrobot camera, use `hikrobot` for `camera_provider`. Select **Load IPC
+calibration profile** in Calibration. Check the camera serial number,
+measured intrinsics, board and robot address before use.
 
 On the Teaching page, open **Teaching inputs**. Use **Tank for this capture** to keep or clear
 the saved tank. To record a tank, select it from the list or enter its number.

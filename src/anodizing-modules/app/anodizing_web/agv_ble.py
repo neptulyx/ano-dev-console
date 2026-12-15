@@ -179,10 +179,10 @@ class Bluetooth:
             return [int.from_bytes(values[field], 'little') for field in ROUTE_COUNTS]
         return None
 
-    def status(self, blocked=None):
+    def status(self):
         values = self.values
         return dict(connected=self.connected, busy=self.busy, configured=bool(self.identity),
-                    blocked=blocked, active=self.session is not None,
+                    blocked=None, active=self.session is not None,
                     fields=[self._field_status(field, values)
                             for field in (*FIRST, *(key for key in FIELD_BLOCKS if key not in FIRST))],
                     route=dict(counts=self._counts(values), records=self.route_records, error=self.route_error),

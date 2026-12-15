@@ -4,6 +4,7 @@ from http.client import HTTPConnection, HTTPSConnection, HTTPException
 from ipaddress import IPv4Address
 import json
 import math
+import re
 from socket import INADDR_LOOPBACK
 from ssl import create_default_context
 from threading import Event, Thread
@@ -66,7 +67,7 @@ def stop_corroborated(status, report):
         return False
     if not (report.get('confirmed') is True and report.get('received') is True
             and current.get('confirmed') is True and current.get('received') is True
-            and isinstance(report.get('boot'), str) and bool(report['boot'])
+            and isinstance(report.get('boot'), str) and re.fullmatch(r'[A-Za-z0-9_-]{1,80}', report['boot'])
             and report['boot'] == current.get('boot') == status.get('boot')
             and type(generation) is int and type(report.get('generation')) is int
             and type(current.get('generation')) is int and 0 < report['generation'] <= current['generation'] <= generation

@@ -11,7 +11,7 @@ export function usePageTab(page, values, fallback = values[0]) {
   }
   watch(active, value => {
     try { localStorage.setItem(key, value); }
-    catch { /* The tab still works for this visit. */ }
+    catch {}
   });
   return active;
 }

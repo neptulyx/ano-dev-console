@@ -55,7 +55,7 @@ afterEach(() => {
 });
 
 it('keeps the stop badge concise while retaining report and transport details', async () => {
-  vi.useFakeTimers({ toFake: ['performance', 'Date'] });
+  vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
   await open(() => ({ status_age_s: 2.1, executor_link: true }));
   const badge = app.get('#agv-link');
   expect(badge.text()).toBe('Connected · 2 s');
@@ -1025,13 +1025,18 @@ it('shows a recovered station visit outcome and requires acknowledgement before 
 
 it('hides the previous visit as soon as a new call starts and displays the active job', async () => {
   const history = { id: 'previous-visit', station: 1 };
-  let accepted;
+  // The server assigns sequence numbers when it takes a snapshot. A poll
+  // can complete while the call is pending. Later polls see the active job.
+  let accepted, job, sequence = 0;
+  const snapshot = () => ({ sequence: ++sequence, executor_link: true, armed: true,
+    manual_visit_history: history, executor_job: job });
   const agv = await open(body => {
-    const idle = { executor_link: true, armed: true, manual_visit_history: history };
-    if (body?.command !== 'call_station') return idle;
+    if (body?.command !== 'call_station') return snapshot();
     return new Promise(resolve => {
-      accepted = () => resolve({ ...idle,
-        executor_job: { job_id: 'next-visit', state: 'running' } });
+      accepted = () => {
+        job = { job_id: 'next-visit', state: 'running' };
+        resolve(snapshot());
+      };
     });
   });
   await app.get('[data-ui="agv.tabs.stations"]').trigger('click');
@@ -1040,9 +1045,14 @@ it('hides the previous visit as soon as a new call starts and displays the activ
   await flushPromises();
   expect(accepted).toBeTypeOf('function');
   expect(app.text()).not.toContain('previous-visit');
+  await agv.refreshPorts();
+  expect(app.text()).not.toContain('previous-visit');
   accepted();
   await started;
   await flushPromises();
+  expect(app.text()).toContain('Current job next-visit');
+  expect(app.text()).not.toContain('previous-visit');
+  await agv.refreshPorts();
   expect(app.text()).toContain('Current job next-visit');
   expect(app.text()).not.toContain('previous-visit');
 });

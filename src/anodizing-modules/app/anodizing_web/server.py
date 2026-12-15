@@ -248,8 +248,8 @@ class Handler(calibration_server.Handler):
                 settings['tcp'] = vector(profile['tcp'], 6, 'Site profile TCP')
             if 'camera_provider' in profile:
                 provider = profile['camera_provider']
-                if provider not in ('realsense', 'basler'):
-                    raise ValueError('Select realsense or basler for camera_provider.')
+                if provider not in ('realsense', 'basler', 'hikrobot'):
+                    raise ValueError('Select realsense, basler or hikrobot for camera_provider.')
                 settings['camera_provider'] = provider
             if profile.get('motion_model') in ('planar', 'full'):
                 settings['motion_model'] = profile['motion_model']
@@ -415,8 +415,8 @@ class Handler(calibration_server.Handler):
             body = json.loads(self._body, parse_constant=number, parse_float=number)
             if not isinstance(body, dict):
                 raise ValueError('Send a JSON object.')
-            action = body.get('action')
-            stop = (path == '/api/agv' and (action, body.get('command')) == ('send', 'stop') or
+            action, command = body.get('action'), body.get('command')
+            stop = (path == '/api/agv' and (action, command) == ('send', 'stop') or
                     action == 'stop' and path in adapter.STOP_ROUTES)
             if self.operator_key_required and not stop and not self.operator_has_key():
                 raise PermissionError('Enroll this browser with the saved operator key to make changes.')
@@ -451,11 +451,10 @@ class Handler(calibration_server.Handler):
                         result['bms_history_saved'] = False
                 return self.reply(200, self.server.bluetooth_status(result))
             if path == '/api/agv':
-                if (body.get('action'), body.get('command')) == ('send', 'set_speed'):
+                if (action, command) == ('send', 'set_speed'):
                     raise PermissionError('Setting speed requires a reviewed IPC job gateway action.')
                 if not self.server.executor_link:
                     raise OSError('The IPC job gateway is unavailable.')
-                action, command = body.get('action'), body.get('command')
                 link = self.server.executor_link
                 def replay(result):
                     if result is None and command in ('call_station', 'resume'):
@@ -471,11 +470,10 @@ class Handler(calibration_server.Handler):
                             or (action == 'arm' and body.get('armed') is True))
                 status_read = (action == 'reconnect_stop' or (action, command) in
                                (('send', 'query_status'), ('wired_speed', 'read_speed')))
-                priority_stop = action == 'send' and command == 'stop'
                 result = (self._executor_action(body) if status_read else
                           self.server.operator_actions.execute('agv', body, lambda: self._executor_action(body),
                                                                replay, required=required or action in recovery_actions,
-                                                               stop=priority_stop, retry=action in recovery_actions))
+                                                               stop=stop, retry=action in recovery_actions))
                 return self.reply(200, self._executor_status(result))
         except PermissionError as exc:
             return self._reply_action_error(path, 403, str(exc))

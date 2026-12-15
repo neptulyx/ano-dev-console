@@ -714,11 +714,6 @@ COPY = {
          "The Calibration module owns the executor. Resolve the basket or use Stop.",
          "The recipe is checking AGV status. Follow Current operation.",),
     ),
-    'bluetooth_calibration': (
-        "The Calibration module owns the IPC executor.",
-        "Resolve the Calibration basket before changing Bluetooth settings.",
-        (),
-    ),
     'owner_changed': (
         None,
         "Refresh the AGV page and review the current owner before trying again.",
@@ -799,6 +794,7 @@ COPY = {
          "The controller session changed. Review its status before arming or submitting.",
          "The executor boot changed while establishing the lease.",
          "The executor boot changed while sampling status.",
+         "The executor boot changed during Stop verification.",
          "The executor boot changed. Review its status before arming or submitting.",
          "The executor boot was retired while applying status.",
          "The executor boot was retired while sampling status.",),
@@ -921,6 +917,8 @@ COPY = {
          "Measured rows are missing their confirmed effects.",
          "Measured rows disagree with the confirmed placement, PLC sample or lift.",
          "Result and checkpoint disagree on measured rows.",
+         "The Stop receipt is invalid.",
+         "The Stop receipt list is invalid.",
          "The Stop reply conflicts with the pending request.",
          "The executor Arm and owner do not agree.",
          "The executor is armed during an operator check.",

@@ -1,4 +1,6 @@
 {
+  "calibration": {"robot_ip": "192.0.2.20"},
+  "teacher": {"robot_ip": "192.0.2.20"},
   "line_network": {
     "ipc_address": "192.0.2.10",
     "module_api_port": 18875,

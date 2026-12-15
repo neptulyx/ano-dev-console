@@ -34,7 +34,7 @@ NOT_STARTED = 'AGV did not start. Check the AGV and its controls, then review th
 OFF_MARKER_TARGET = 'AGV is off its remembered target marker. Re-home the AGV before calling that station.'
 
 
-REHOME = 'Position lost. Re-home the AGV at station 1 and complete the staffed Stop and Operator check.'
+REHOME = 'Position lost. Re-home the AGV. Follow the station 1 steps on the IPC screen.'
 
 
 RESUME_FEEDBACK_WAIT = 'Waiting for fresh AGV feedback, try again.'

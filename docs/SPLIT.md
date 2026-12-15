@@ -22,7 +22,7 @@ It also keeps the station and tank map and the site profile.
 
 ## Load the submodule
 
-Git pins `calibration/` to `5564a75cdbbd471b77534ac4de90c999fc9d25cd`.
+Git pins `calibration/` to `e97dc6957f7f2c63878c30e590d4c49431875ac7`.
 The console uses the submodule server and its `ModuleAdapter` interface.
 The submodule serves `/calibration`, `/teaching`, and `/pick-place`.
 Both bundles use the existing `/dev/assets/` path and their own asset lists.
@@ -49,6 +49,20 @@ The console permits local simulation. Managed jobs and their authority
 remain on the IPC. Make the IPC job artifacts available in the console data
 directory when a page needs to read a result file. The calibration server
 checks the file paths and saved hashes.
+
+## Stop receipts and the calibration adapter
+
+The console stores unresolved Stop receipts in `executor-stop-receipts.json`
+in the data directory. The current request can change before an earlier
+receipt arrives. The console checks the original ID, boot, source and
+generation when available. It keeps the warning if the IPC cannot supply
+the required evidence. The console still requires compatible operator
+snapshots and version 3 Stop evidence for control.
+
+The calibration submodule also supplies the Hikrobot camera option and
+two 50 mm board manifests. Only the standalone service can use its optional
+transfer simulator. The console uses the managed adapter and its priority
+Stop client. It does not start a second transfer client.
 
 ## Later Katana deployment
 
@@ -90,6 +104,11 @@ passed 73 Python tests and 183 UI tests. Calibration passed 1,171 Python tests
 and 33 UI tests. The calibration Python suites skipped 37 tests. Both UI
 bundles built. Headless Firefox checked navigation from Calibration to
 Teaching and read a scene in the enrolled browser tab. All checks ran offline.
+
+The receipt and camera port passed 110 Python tests and 230 UI tests.
+The build matched the packaged console files. Headless Firefox checked
+48 AGV layouts, status indicators, station entry, Operator check and Stop.
+These checks used local fixtures.
 
 The root manifest covers the files tracked in this repository. Git checks
 the submodule commit. The calibration repository has its own file manifest.

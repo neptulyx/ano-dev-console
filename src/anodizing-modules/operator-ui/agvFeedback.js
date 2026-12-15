@@ -1,6 +1,6 @@
 import { localTime, stationLimit } from '../app/anodizing_web/web/agv-record.mjs';
 
-export const stationUnknown = 'Station count unknown: on the AGV page choose Wired, Connect, then Query status.';
+const stationUnknown = 'Station count unknown: on the AGV page choose Wired, Connect, then Query status.';
 export const teachStations = 'Teach the missing stations using the XBOT station-learning procedure, then press Query status.';
 
 export function learnedRange(raw) {

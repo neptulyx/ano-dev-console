@@ -192,6 +192,7 @@ def test_executor_arm_is_blocked_until_bluetooth_disconnects(bluetooth):
     executor.bluetooth = link
     executor.stop_latch = {}
     executor.remote_stop_pending = None
+    executor.unresolved = frozenset()
     executor.cached = {'executor_control_compatible': True, 'controller_lease_remaining_s': 3}
     executor.sampled = feedback_clock()
     executor.poll_failed_at = float('-inf')

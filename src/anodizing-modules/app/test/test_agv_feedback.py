@@ -88,10 +88,11 @@ def test_every_known_refusal_has_operator_text():
 
 
 def test_unknown_code_is_visible_with_technician_guidance():
-    assert agv_feedback.describe('future_ipc_code') == {
-        'code': 'future_ipc_code', 'message': 'Reason reported: future_ipc_code.',
-        'hint': 'Tell the technician.',
-    }
+    for error in ('future_ipc_code', 'bluetooth_calibration'):
+        assert agv_feedback.describe(error) == {
+            'code': error, 'message': f'Reason reported: {error}.',
+            'hint': 'Tell the technician.',
+        }
 
 
 def test_managed_wire_loss_points_to_fresh_feedback_and_operator_check():
