@@ -264,9 +264,21 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     }
   }
 
+  // Only a request started on the current console can introduce a new one.
+  // A delayed reply from before the restart must not switch the page back.
+  function acceptsReply(next, instanceAtRequest) {
+    const current = state.value.console_instance;
+    return !retired && (next.console_instance === current || (next.console_instance && current === instanceAtRequest));
+  }
+
   function apply(next, requestedAt) {
-    if (retired || next.connection_id < state.value.connection_id || next.sequence <= state.value.sequence) return false;
-    const changed = next.connection_id !== state.value.connection_id;
+    const restarted = next.console_instance !== state.value.console_instance;
+    if (!restarted && (next.connection_id < state.value.connection_id || next.sequence <= state.value.sequence)) return false;
+    if (restarted) {
+      if (report.value?.console_instance !== next.console_instance) report.value = null;
+      if (capability.value && capability.value.console_instance !== next.console_instance) capability.value = next;
+    }
+    const changed = restarted || next.connection_id !== state.value.connection_id;
     if (changed || !next.connected || !next.armed) armedHere.value = false;
     if (changed && next.connected) {
       Object.assign(form, { mode: next.settings.mode, port: next.settings.port ?? '',
@@ -297,7 +309,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
       if (item.context && (item.context !== receiptContext(next) || next.stop_unconfirmed ||
           id === 'staff-stop' && technicianFault(next))) {
         outcomes.delete(id);
-      } else if (changed && item.generation != null && item.generation !== next.connection_id && id !== 'connect') {
+      } else if (changed && item.generation != null && (restarted || item.generation !== next.connection_id) && id !== 'connect') {
         outcomes.set(id, { direct: { text: connectionChanged, tone: 'failed' } });
       } else if (item.result) {
         const current = next.results[item.name];
@@ -325,17 +337,18 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
 
   async function refreshPorts() {
     const requestedAt = now();
+    const instance = state.value.console_instance;
     try {
       const next = await request('/api/agv?ports=1');
-      if (retired) return;
-      if (!capability.value || next.sequence > capability.value.sequence) {
+      if (!acceptsReply(next, instance)) return;
+      if (!capability.value || next.console_instance !== capability.value.console_instance || next.sequence > capability.value.sequence) {
         if (!capability.value && !next.connected && next.wired_port) changeTransport('wired');
         capability.value = next;
         portError.value = next.port_error ? 'Ports could not be listed. Reseat the USB plug, then refresh ports.' : '';
         apply(next, requestedAt);
         pickPort();
       }
-      setServiceError('');
+      setServiceError('', true);
     } catch (error) {
       setServiceError(requestError(error, state.value.connected), true);
     }
@@ -364,7 +377,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
   }
 
   function receiptContext(state) {
-    return JSON.stringify([haltRevision.value, state.connection_id, state.connected, state.executor_reachable,
+    return JSON.stringify([haltRevision.value, state.console_instance, state.connection_id, state.connected, state.executor_reachable,
       state.executor_boot, state.executor_session, state.stop_generation, state.owner, state.armed,
       state.executor_stop?.boot, state.executor_stop?.stop_id, state.executor_stop?.generation,
       state.executor_stop?.confirmed, state.executor_stop?.stop_proof, state.executor_stop?.operator]);
@@ -384,6 +397,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     if (stationStart) stationStarting.value = true;
     const haltAtRequest = haltRevision.value;
     const generation = state.value.connection_id;
+    const instance = state.value.console_instance;
     if (state.value.executor_link && body.command !== 'query_status') {
       body = { ...body, request_id: crypto.randomUUID(), review_cursor: state.value.review_cursor };
       if (body.armed === true || body.command === 'call_station' ||
@@ -398,15 +412,14 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     outcomes.set(id, pending);
     try {
       const next = await request('/api/agv', { connection_id: generation, ...body }, timeout);
-      const applied = apply(next, pending.started);
+      const applied = acceptsReply(next, instance) && apply(next, pending.started);
       const current = state.value;
       if (retired || outcomes.get(id) !== pending) return;
-      if (next.connection_id !== current.connection_id ||
+      if (next.console_instance !== current.console_instance || next.connection_id !== current.connection_id ||
           (!['connect', 'reconnect_stop'].includes(body.action) && generation !== current.connection_id)) {
         outcomes.set(id, { direct: { text: connectionChanged, tone: 'failed' } });
         return;
       }
-      setServiceError('');
       if ((next.executor_link && ['stop', 'call_station'].includes(body.command)) ||
           ['acknowledge_station', 'operator_check'].includes(body.action)) {
         outcomes.delete(id);
@@ -641,10 +654,11 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     fetching = true;
     lastPoll = clock.value;
     const requestedAt = now();
+    const instance = state.value.console_instance;
     try {
       const next = await request('/api/agv?cached=1', null, 3000);
-      apply(next, requestedAt);
-      setServiceError('');
+      if (!acceptsReply(next, instance)) return;
+      if (apply(next, requestedAt)) setServiceError('');
       if (!retired && isAgv.value && firstAgvRead) {
         firstAgvRead = false;
         if (!state.value.executor_link && state.value.connected && state.value.armed && !armedHere.value) {
@@ -670,6 +684,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     const requestedAt = now();
     try {
       const response = await request('/api/state', null, 3000);
+      if (state.value.console_instance && response.agv?.console_instance !== state.value.console_instance) return;
       const previous = report.value;
       if (!retired && response.agv && (!previous || response.agv.connection_id >= previous.connection_id &&
           response.agv.sequence >= previous.sequence)) {

@@ -481,3 +481,33 @@ def test_ur_power_is_read_only_even_for_an_enrolled_operator(tmp_path, monkeypat
             monkeypatch.setattr(Handler, 'operator_has_key', lambda _: True)
             assert call('/api/ur-power', {'action': 'shutdown'})[0] == 404
     assert requests == [('GET', '/v1/ur-power', None, 'Bearer fixture-service-key')]
+
+
+def test_console_instance_scopes_agv_and_variable_sequences_across_restart(tmp_path, monkeypatch):
+    for worker in ('_loop', '_write_stop_witnesses', '_retry_stops'):
+        monkeypatch.setattr(ExecutorLink, worker, lambda self: None)
+
+    def offline(operation, body=None):
+        raise OSError('IPC simulator is offline.')
+
+    instances = []
+    for _ in range(2):
+        with Server(0, tmp_path / 'data', executor_client=offline) as server, running_console(server) as call:
+            instance = call('/api/agv')[1]['console_instance']
+            assert instance and instance == call('/api/state')[1]['agv']['console_instance']
+            assert instance == call('/api/agv?ports=1')[1]['console_instance']
+            assert instance != server.executor_link.session
+            instances.append(instance)
+    assert instances[0] != instances[1]
+
+
+def test_console_without_gateway_identifies_each_restart_on_both_status_routes(tmp_path):
+    instances = []
+    for _ in range(2):
+        with Server(0, tmp_path / 'data') as server, running_console(server) as call:
+            state = call('/api/agv')[1]
+            assert state['executor_reachable'] is False
+            instance = state['console_instance']
+            assert instance and instance == call('/api/state')[1]['agv']['console_instance']
+            instances.append(instance)
+    assert instances[0] != instances[1]

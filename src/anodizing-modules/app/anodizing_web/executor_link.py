@@ -71,6 +71,14 @@ def stop_lifecycle(status):
     return None
 
 
+def dev_pose_bypass_status(value):
+    if (isinstance(value, dict) and type(value.get('enabled')) is bool
+            and type(value.get('revision')) is int and value['revision'] >= 0
+            and isinstance(value.get('reason'), str)):
+        return {key: value[key] for key in ('enabled', 'revision', 'reason')}
+    return None
+
+
 def clear_stop_status(status):
     return (stop_proof_compatible(status)
             and status.get('position_lost') is False and status.get('recovery_required') is False
@@ -120,6 +128,8 @@ class ExecutorLink:
         self.line_link = LineLink(line_carrier(route_address))
         self.last_rs485_station_count = None
         self.session = uuid4().hex
+        # Scope browser sequence numbers independently of the IPC control lease.
+        self.console_instance = uuid4().hex
         self.sequence = self.heartbeat_sequence = self.connection_id = 0
         self.device_identity = self.identity = None
         self.stop_path = root / 'executor-stop.json'
@@ -1252,6 +1262,7 @@ class ExecutorLink:
                 feedback_age_clock='boottime' if status.get('feedback_age_clock') == 'boottime' else None,
                 raw_settings_active=status.get('raw_settings_active', False),
                 raw_review_pending=status.get('raw_review_pending', False),
+                dev_pose_bypass=dev_pose_bypass_status(status.get('dev_pose_bypass')),
                 dev_ack_reset=compatible and status.get('dev_ack_reset') is True,
                 dev_clear_stop=compatible and status.get('dev_clear_stop') is True,
                 ack_attribution_lost=status.get('ack_attribution_lost') is True,
@@ -1340,7 +1351,8 @@ class ExecutorLink:
             now = feedback_clock()
             elapsed = now - self.sampled
             remote_pending = self._remote_pending()
-            state = dict(deepcopy(self.cached), sequence=self.sequence, read_only_native_arm=self.read_only_native_arm,
+            state = dict(deepcopy(self.cached), sequence=self.sequence, console_instance=self.console_instance,
+                         read_only_native_arm=self.read_only_native_arm,
                          status_age_s=None if age is None else age + elapsed, manual_visit=deepcopy(manual),
                          manual_visit_history=deepcopy(self.manual_history))
             if self.sampled <= self.poll_failed_at:
@@ -1350,6 +1362,10 @@ class ExecutorLink:
                              executor_stop=dict(receipt, confirmed=False) if receipt else None,
                              staff_stop_available=False, staff_stop_ticket=None,
                              error='Executor unavailable. Use the AGV e-stop if needed.')
+            # The IPC switch and the wired AGV report have independent sample times.
+            state['dev_pose_bypass_age_s'] = elapsed
+            if not state.get('executor_reachable') or not 0 <= elapsed < RECIPE_STALE_S:
+                state['dev_pose_bypass'] = None
             state['stale'] = state.get('stale') or state.get('executor_reachable') is False
             state['stop_unconfirmed'] = pending is not None or remote_pending
             health = state.get('executor_health') or {}

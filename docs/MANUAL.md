@@ -36,6 +36,38 @@ The Dev console shows **Position lost** while the IPC reports the latch.
 The banner includes the station if the Stop receipt gives one. Follow the
 homing steps on the IPC status screen.
 
+## Dev bypass
+
+Read the status below the Stop button on the AGV page.
+The Dev console and the IPC kiosk show read-only bypass status.
+Only the IPC dev key can change the bypass.
+Keep this key outside the console and the browser.
+
+- **Dev bypass OFF** means that the IPC applies the configured travel pose checks.
+  The IPC starts with the bypass OFF.
+- **Dev bypass ON. The IPC skips travel pose checks. Homing also skips the UR10e program check.**
+- **Dev bypass unknown** means that the console has no current IPC status.
+  Check the IPC link. Do not assume that the bypass is OFF.
+
+The console shows **Dev bypass unknown** until it receives a valid IPC sample.
+It also shows this message if the link fails or the sample reaches three seconds of age.
+The age includes time in the console cache and the browser.
+After a failed status poll, a delayed reply from the port list keeps this message in place.
+After the link returns, the status can change before the link alarm clears.
+The bypass status alone does not show whether the AGV link is ready.
+
+If the console restarts without a gateway, the first status reply clears the previous owner.
+The open AGV page shows **Dev bypass unknown**. You do not need to reload the page.
+
+Keep the arm folded. Complete each staff confirmation.
+Stop, priority Stop, the physical e-stop and laser checks remain in effect.
+The bypass gives no permission to move the AGV.
+
+Before production, ask the developer to select OFF with the IPC dev key.
+Ask the IPC administrator to revoke the `dev-bypass` grant.
+Check for **Dev bypass OFF** in current IPC status.
+See the IPC executor manual for the complete procedure.
+
 ## AGV status and battery history
 
 The AGV controls give a recovery instruction when fresh feedback shows that

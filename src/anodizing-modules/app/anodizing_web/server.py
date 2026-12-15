@@ -77,6 +77,7 @@ class Server(calibration_server.Server):
                     stop_client=executor_stop_client, robot_client=robot_client,
                     approval_key=operator_approval.derive_key(self.operator_key or self.token.encode()))
                 self.adapter = GatewayAdapter(self.executor_link, self.adapter)
+            self.console_instance = self.executor_link.console_instance if self.executor_link else secrets.token_hex(16)
         except BaseException:
             self.server_close()
             raise
@@ -317,6 +318,7 @@ class Handler(calibration_server.Handler):
             now = agv.monotonic()
             sample = link.state_sample() if link else (None, None, None, False, None, False, None, None, None, now, 0, 0)
             result = operator_state.project(sample, (), now)
+            result['agv']['console_instance'] = self.server.console_instance
             return self.reply(200, dict(result, line_link=link.line_link.state if link else None))
         if path == '/api/ur-power':
             link = self.server.executor_link
@@ -346,7 +348,9 @@ class Handler(calibration_server.Handler):
                               f'Path=/; HttpOnly; SameSite=Strict; Max-Age={OPERATOR_ENROLLMENT_SECONDS}')
                     return self.reply(200, state, cookie=cookie)
                 return self.reply(200, state)
-            return self.reply(200, agv_feedback.status_feedback(disconnected()))
+            state = disconnected()
+            state['console_instance'] = self.server.console_instance
+            return self.reply(200, agv_feedback.status_feedback(state))
         return super().do_GET()
 
     def _executor_status(self, state=None):

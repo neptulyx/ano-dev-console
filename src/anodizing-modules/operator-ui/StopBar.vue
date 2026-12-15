@@ -122,6 +122,14 @@ const reconnectingStop = computed(() => props.agv.unmanagedLink && props.agv.sta
   (!props.agv.state.connected || props.agv.state.executor_reachable === false));
 const stopUnconfirmed = computed(() => props.agv.stopStarting || props.agv.state.stop_unconfirmed ||
   props.agv.state.executor_stop?.confirmed === false);
+const devBypass = computed(() => {
+  const { state, serviceError, sampleElapsed } = props.agv;
+  const age = state.dev_pose_bypass_age_s;
+  // The line alert updates less often than the IPC sample.
+  if (serviceError || !state.executor_link || !state.executor_reachable ||
+      !Number.isFinite(age) || age < 0 || age + sampleElapsed >= 3) return;
+  return state.dev_pose_bypass?.enabled;
+});
 const stopTrigger = computed(() => props.agv.stopStarting ? '' : stopReason(props.agv.state.executor_stop?.trigger));
 const stoppedAndClear = computed(() => {
   const { state, recoveryReport: freshReport } = props.agv;
@@ -197,6 +205,11 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
         aria-haspopup="dialog" :aria-expanded="drawerOpen" :aria-controls="drawerOpen ? 'operator-control-drawer' : undefined"
         @click="drawerOpen = !drawerOpen" />
     </div>
+    <Tag id="dev-pose-bypass" role="status" class="whitespace-normal"
+      :severity="devBypass === false ? 'secondary' : 'warn'">
+      <template v-if="devBypass === true">Dev bypass ON. The IPC skips travel pose checks. Homing also skips the UR10e program check.</template>
+      <template v-else>{{ devBypass === false ? 'Dev bypass OFF' : 'Dev bypass unknown' }}</template>
+    </Tag>
     <div class="controls-scroll grid min-h-0 gap-[.45rem] overflow-y-auto px-1 py-[.2rem]">
       <component :is="narrow ? Drawer : 'div'" v-bind="controlContainer" @update:visible="drawerOpen = $event" @after-hide="focusControlsButton">
         <div class="controls-stack grid min-w-0 gap-[.45rem] px-3">

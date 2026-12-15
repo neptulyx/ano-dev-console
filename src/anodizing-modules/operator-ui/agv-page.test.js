@@ -18,14 +18,14 @@ const status = {
 };
 let app;
 
-async function open(respond = () => ({}), simulation = 'on') {
+async function open(respond = () => ({}), simulation = 'on', readState = () => ({ variables: [] })) {
   let agv, sequence = 0;
   document.head.innerHTML = '<meta name="module-token" content="fixture">' +
     `<meta name="module-simulation" content="${simulation}">`;
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('fetch', vi.fn(async (path, options) => {
     const body = options.body && JSON.parse(options.body);
-    const response = path === '/api/state' ? { variables: [] } : {
+    const response = path === '/api/state' ? readState() : {
       sequence: ++sequence, connected: true, connection_id: 2, stop_generation: 7,
       status, status_age_s: .1, settings, armed: false, log: [], results: {},
       commands: [
@@ -320,6 +320,101 @@ it('confirms Call and Resume for the saved paused target', async () => {
   expect(requests).toEqual([expect.objectContaining({ command: 'call_station', value: 3, resume: true,
     executor_boot: 'ipc-boot', executor_session: 'page-session', stop_generation: 7,
     attestation: { station: 3, id: expect.any(String), confirmed_at: expect.any(Number) } })]);
+});
+
+it('keeps the dev bypass visible beside Stop before travel, during recovery and after a restart', async () => {
+  const ipc = { executor_link: true, executor_reachable: true, executor_boot: 'first', dev_pose_bypass_age_s: 0 };
+  const agv = await open(() => ipc, 'off');
+  const banner = () => app.get('#dev-pose-bypass');
+  expect(banner().text()).toBe('Dev bypass unknown');
+  ipc.dev_pose_bypass = { enabled: true, revision: 1, reason: 'development' };
+  await agv.refreshPorts();
+  const warning = 'Dev bypass ON. The IPC skips travel pose checks. Homing also skips the UR10e program check.';
+  expect(banner().text()).toBe(warning);
+  expect(banner().find('button').exists()).toBe(false);
+  Object.assign(ipc, { position_lost: true, stop_unconfirmed: true });
+  await agv.refreshPorts();
+  expect(banner().text()).toBe(warning);
+  expect(app.get('#agv-position-lost').text()).toContain('Position lost.');
+  expect(app.get('[data-ui="agv.stop"]').isVisible()).toBe(true);
+  Object.assign(ipc, { position_lost: false, stop_unconfirmed: false, executor_job: { type: 'station_visit' } });
+  await agv.refreshPorts();
+  expect(banner().text()).toBe(warning);
+  Object.assign(ipc, { executor_boot: 'next', dev_pose_bypass: { enabled: false, revision: 0, reason: 'startup' } });
+  await agv.refreshPorts();
+  expect(banner().text()).toBe('Dev bypass OFF');
+  ipc.executor_reachable = false;
+  await agv.refreshPorts();
+  expect(banner().text()).toBe('Dev bypass unknown');
+  expect(fetch.mock.calls.every(([path, options]) => !options.body && !path.includes('bypass'))).toBe(true);
+});
+
+it.each([false, true])('keeps the dev bypass unknown after a poll fails with enabled=%s', async enabled => {
+  vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
+  const ipc = { executor_link: true, executor_reachable: true, dev_pose_bypass_age_s: 0,
+    dev_pose_bypass: { enabled, revision: 1, reason: 'development' } };
+  let deliverPorts;
+  await open((body, path) => path === '/api/agv?ports=1' ? new Promise(resolve => {
+    deliverPorts = () => resolve(ipc);
+  }) : ipc, 'off');
+  const banner = () => app.get('#dev-pose-bypass').text();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(banner()).toContain(enabled ? 'Dev bypass ON' : 'Dev bypass OFF');
+
+  vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 503,
+    json: async () => ({ error: 'Status unavailable' }) });
+  await vi.advanceTimersByTimeAsync(200);
+  expect(banner()).toBe('Dev bypass unknown');
+
+  deliverPorts();
+  await flushPromises();
+  expect(banner()).toBe('Dev bypass unknown');
+
+  ipc.dev_pose_bypass = { enabled: !enabled, revision: 2, reason: 'development' };
+  await vi.advanceTimersByTimeAsync(600);
+  expect(banner()).toContain(enabled ? 'Dev bypass OFF' : 'Dev bypass ON');
+});
+
+it.each([false, true])('keeps bypass unknown after delayed Stop and stale poll replies with enabled=%s', async enabled => {
+  vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
+  const ipc = { executor_link: true, executor_reachable: true, dev_pose_bypass_age_s: 0,
+    dev_pose_bypass: { enabled, revision: 1, reason: 'development' } };
+  let releaseStop, sequence = 10;
+  const agv = await open((body) => {
+    const snapshot = { ...ipc, sequence: sequence++ };
+    if (body?.command === 'stop') return new Promise(resolve => { releaseStop = () => resolve(snapshot); });
+    return snapshot;
+  }, 'off');
+  const banner = () => app.get('#dev-pose-bypass').text();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(banner()).toContain(enabled ? 'Dev bypass ON' : 'Dev bypass OFF');
+  const stop = agv.send('stop');
+  await flushPromises();
+  await vi.advanceTimersByTimeAsync(600);
+  vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 503,
+    json: async () => ({ error: 'Status unavailable' }) });
+  await vi.advanceTimersByTimeAsync(600);
+  expect(banner()).toBe('Dev bypass unknown');
+  releaseStop();
+  await stop;
+  await flushPromises();
+  expect(banner()).toBe('Dev bypass unknown');
+  const nextSequence = sequence;
+  sequence = 1;
+  await vi.advanceTimersByTimeAsync(600);
+  expect(banner()).toBe('Dev bypass unknown');
+  sequence = nextSequence;
+  await vi.advanceTimersByTimeAsync(600);
+  expect(banner()).toContain(enabled ? 'Dev bypass ON' : 'Dev bypass OFF');
+});
+
+it('counts IPC cache age and elapsed browser time when the dev bypass status expires', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
+  await open(() => ({ executor_link: true, executor_reachable: true, dev_pose_bypass_age_s: 2.9,
+    dev_pose_bypass: { enabled: false, revision: 2, reason: 'development' } }), 'off');
+  expect(app.get('#dev-pose-bypass').text()).toBe('Dev bypass OFF');
+  await vi.advanceTimersByTimeAsync(200);
+  expect(app.get('#dev-pose-bypass').text()).toBe('Dev bypass unknown');
 });
 
 it('shows AGV Stop recovery, manual move and position loss', async () => {
@@ -1639,6 +1734,7 @@ it.each([
 });
 
 it('blocks an otherwise available Arm control when the ports request fails', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
   const agv = await open(() => ({ executor_link: true, executor_reachable: true,
     executor_control_compatible: true, executor_health: { protocol: 2 }, armed: true,
     lease_remaining_s: 10, arm_confirmation_remaining_s: 10 }), 'off');
@@ -1650,4 +1746,19 @@ it('blocks an otherwise available Arm control when the ports request fails', asy
   await flushPromises();
   expect(control.element.checked).toBe(true);
   expect(control.element.disabled).toBe(true);
+});
+
+it('discards old station data when a restarted console reuses the connection number', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
+  let sample = { console_instance: 'first', connection_id: 1, sequence: 70 };
+  let station = 2;
+  const agv = await open(() => ({ ...sample, executor_link: true, status_age_s: 0 }), 'off',
+    () => ({ agv: sample, variables: [{ id: 'agv.current_station', value: station }] }));
+  expect(agv.variable('current_station')).toBe(2);
+  sample = { console_instance: 'second', connection_id: 1, sequence: 3 };
+  station = 1;
+  await vi.advanceTimersByTimeAsync(600);
+  expect(agv.variable('current_station')).toBeNull();
+  await vi.advanceTimersByTimeAsync(400);
+  expect(agv.variable('current_station')).toBe(1);
 });

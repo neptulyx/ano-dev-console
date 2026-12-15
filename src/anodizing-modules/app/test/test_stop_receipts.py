@@ -397,3 +397,38 @@ def test_staffed_confirmation_keeps_the_console_stop_warning_when_position_is_lo
         assert state['position_lost'] and state['stop_unconfirmed']
         with pytest.raises(ValueError, match='Stop is unconfirmed'):
             link.request('arm', {})
+
+
+def test_dev_pose_bypass_follows_current_ipc_sample_only(tmp_path, monkeypatch):
+    from anodizing_web import executor_link
+
+    clock = [100.]
+    monkeypatch.setattr(executor_link, 'feedback_clock', lambda: clock[0])
+    status, meta = status_transport_state()
+    on = dict(enabled=True, revision=1, reason='development')
+    off = dict(enabled=False, revision=0, reason='startup')
+    sequence = count(1)
+    with closing(idle_link(tmp_path, monkeypatch, None)) as link:
+        def apply(**changes):
+            return link._apply(dict(status, snapshot_seq=next(sequence), **changes), meta=meta)
+
+        assert link.status().get('dev_pose_bypass') is None
+        assert apply()['dev_pose_bypass'] is None
+        status['dev_pose_bypass'] = dict(on, private='omit')
+        assert apply()['dev_pose_bypass'] == on
+        clock[0] += 2
+        assert link.status()['dev_pose_bypass_age_s'] == 2
+        clock[0] += 1
+        assert link.status()['dev_pose_bypass'] is None
+        for invalid in (None, dict(on, enabled='false'), dict(on, enabled=1),
+                        dict(on, revision=True), dict(on, revision=-1), dict(on, reason={})):
+            assert apply(dev_pose_bypass=invalid)['dev_pose_bypass'] is None
+        assert apply(device=dict(status['device'], stale=True, status_age_s=10))['dev_pose_bypass'] == on
+        link._poll_failed()
+        assert link.status()['dev_pose_bypass'] is None
+        clock[0] += 1
+        assert apply()['dev_pose_bypass'] == on
+        restarted = dict(status, boot='next-boot', dev_pose_bypass=off)
+        assert link._apply(restarted, meta=dict(meta, boot='next-boot'))['dev_pose_bypass'] == off
+        assert link._apply(status, meta=meta, acquired_at=clock[0] - 1) is None
+        assert link.status()['dev_pose_bypass'] == off
