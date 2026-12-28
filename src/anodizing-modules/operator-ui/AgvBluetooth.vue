@@ -14,14 +14,14 @@ import { request } from './api';
 import { commandNumber } from './commandNumber';
 import { guidance, refused, stationReport } from './agvFeedback';
 
-const props = defineProps({ readOnly: Boolean, wiredOnly: Boolean });
+const props = defineProps({ devMode: Boolean, readOnly: Boolean, wiredOnly: Boolean });
 const emit = defineEmits(['warning']);
 const path = '/api/agv-bluetooth';
 const state = ref(null);
 const session = ref(null);
 const busy = ref(false);
 const connecting = ref(false);
-const error = ref('');
+const error = ref(''), readError = ref('');
 const outcome = ref('');
 const field = ref(null);
 const value = ref('');
@@ -60,7 +60,7 @@ const settingsBlock = computed(() => writeAccessBlock.value ||
   (review.value ? 'A review is already open. Confirm or cancel it first.' : ''));
 const connectBlock = computed(() => enroll.value || (busy.value ? 'A Bluetooth request is in progress. Wait for it to finish.' :
   !state.value ? 'Bluetooth status has not loaded. Wait or reload the page.' :
-    !state.value.configured ? "The AGV's identity is missing. Ask the technician to configure its Bluetooth name or address." :
+    !state.value.configured ? "The AGV's identity is missing. Configure its Bluetooth name or address." :
       state.value.active ? 'A Bluetooth session is open. Disconnect it before opening a new one.' : ''));
 const writeBlock = computed(() => settingsBlock.value || (canReview.value ? '' : !selected.value ?
   'No setting is selected. Choose an editable setting and read its current value.' :
@@ -83,7 +83,7 @@ const actionLabel = {
 };
 const serviceUnavailable = 'Katana’s Bluetooth page cannot reach its service. Reload the page and check the connection.';
 const route = computed(() => state.value?.route);
-watch(() => Boolean(error.value || route.value?.error ||
+watch(() => Boolean(error.value || readError.value || route.value?.error ||
   (state.value?.active && (linkedSpeed.value ? state.value.linked_speed_block : routeBlock.value))),
   warning => emit('warning', warning));
 const clearResult = computed(() => state.value?.clear_result);
@@ -107,24 +107,30 @@ async function refresh() {
   try {
     const next = await request(path);
     if (retired) return;
+    readError.value = '';
     state.value = next;
   } catch (failure) {
-    if (!retired) error.value = refused('Read Bluetooth page status', failure, serviceUnavailable);
+    if (!retired) readError.value = refused('Read Bluetooth page status', failure, serviceUnavailable);
   }
 }
 
+let revision = 0, heartbeatPending = false;
 async function run(action, details = {}) {
   if (props.readOnly) return;
   const current = session.value;
-  busy.value = true;
-  connecting.value = action === 'connect';
-  if (action !== 'heartbeat') {
+  const heartbeat = action === 'heartbeat';
+  if (heartbeat && (busy.value || heartbeatPending)) return;
+  const id = ++revision;
+  if (heartbeat) heartbeatPending = true;
+  else {
+    busy.value = true;
+    connecting.value = action === 'connect';
     error.value = '';
     outcome.value = '';
   }
   try {
     const next = await request(path, { action, session: current, ...details }, 45000);
-    if (retired || current !== session.value) return;
+    if (id !== revision || retired || current !== session.value) return;
     state.value = next;
     if (action === 'disconnect') {
       session.value = null;
@@ -143,7 +149,7 @@ async function run(action, details = {}) {
       value.value = '';
     }
   } catch (failure) {
-    if (retired || current !== session.value) return;
+    if (id !== revision || retired || current !== session.value) return;
     const label = details.field ? `${actionLabel[action]} ${details.field}` : actionLabel[action];
     error.value = refused(label, failure, serviceUnavailable);
     if (action === 'connect' || action === 'heartbeat') {
@@ -152,8 +158,8 @@ async function run(action, details = {}) {
       await refresh();
     }
   } finally {
-    busy.value = false;
-    connecting.value = false;
+    if (heartbeat) heartbeatPending = false;
+    else busy.value = connecting.value = false;
   }
 }
 
@@ -182,6 +188,7 @@ function recoverSpeed() {
 function reviewWrite() {
   if (writeBlock.value) return;
   review.value = { action: 'write', field: selected.value.field, old: selected.value.value, value: typedValue.value };
+  if (props.devMode && linkedSpeed.value) confirm();
 }
 
 function confirm() {
@@ -239,7 +246,7 @@ onUnmounted(() => {
           aria-describedby="bluetooth-recovery-help" @click="recoverSpeed">Confirm at e-stop and verify</Button>
       </div>
     </section>
-    <Message v-if="error" severity="error">{{ error }}</Message>
+    <Message v-if="error || readError" severity="error">{{ error || readError }}</Message>
     <Message v-if="outcome" severity="info" variant="simple" role="status">{{ outcome }}</Message>
 
     <h3>RS485 learned route</h3>
@@ -293,7 +300,7 @@ onUnmounted(() => {
           :aria-describedby="valueError ? 'bluetooth-value-error' : undefined" />
         <small v-if="valueError" id="bluetooth-value-error" data-state="failed">{{ valueError }}</small>
       </label>
-      <Button data-ui="agv.bluetooth.reviewwrite" type="submit" :disabled="Boolean(writeBlock)" v-tooltip.top="writeBlock" :aria-describedby="valueError ? 'bluetooth-value-error' : writeBlock ? 'bluetooth-write-block' : undefined">Review write</Button>
+      <Button data-ui="agv.bluetooth.reviewwrite" type="submit" :disabled="Boolean(writeBlock)" v-tooltip.top="writeBlock" :aria-describedby="valueError ? 'bluetooth-value-error' : writeBlock ? 'bluetooth-write-block' : undefined">{{ devMode && linkedSpeed ? 'Decrease speed' : 'Review write' }}</Button>
       <Button v-if="!linkedSpeed" data-ui="agv.bluetooth.reviewundo" type="button" :disabled="Boolean(undoBlock)" v-tooltip.top="undoBlock" aria-describedby="bluetooth-undo-block"
         @click="review = { action: 'undo', ...undo }">Review undo</Button>
       <small v-if="writeBlock && !valueError" id="bluetooth-write-block">Review write blocked. {{ writeBlock }}</small>

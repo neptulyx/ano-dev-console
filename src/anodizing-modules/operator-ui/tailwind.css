@@ -4,6 +4,7 @@
 @import 'tailwindcss-primeui';
 
 @source './*.vue';
+@source '../../../calibration/src/anodizing-modules/operator-ui/*.vue';
 @source './layout/*.vue';
 
 @theme {

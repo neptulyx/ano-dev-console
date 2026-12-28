@@ -14,9 +14,8 @@ The page accepts new sequence numbers after the Dev console service restarts.
 It uses `console_instance` to discard late replies from the previous service.
 This ID gives no control authority.
 
-The console checks `enabled`, `revision` and `reason` in `dev_pose_bypass`.
-The page adds the time since the browser request to `dev_pose_bypass_age_s`.
-The [Dev bypass status](../../../docs/MANUAL.md#dev-bypass) expires after three seconds.
+The page adds the time since the browser request to `ipc_status_age_s`.
+The [Dev mode status](../../../docs/MANUAL.md#dev-mode) expires after three seconds.
 AGV feedback has a separate age.
 
 See the [Dev console manual](../../../docs/MANUAL.md).

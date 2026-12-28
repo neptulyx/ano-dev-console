@@ -62,6 +62,11 @@ def receipt_set(values, *, journal=False):
     )
 
 
+def legacy_stop_history(status):
+    version = status.get('stop_proof_version')
+    return type(version) is int and version == 1 and status.get('stop_receipt_lookup') is True
+
+
 def stop_lifecycle(status):
     view = status.get('stop_lifecycle')
     if (isinstance(view, dict) and isinstance(view.get('ipc_boot'), str)
@@ -71,16 +76,8 @@ def stop_lifecycle(status):
     return None
 
 
-def dev_pose_bypass_status(value):
-    if (isinstance(value, dict) and type(value.get('enabled')) is bool
-            and type(value.get('revision')) is int and value['revision'] >= 0
-            and isinstance(value.get('reason'), str)):
-        return {key: value[key] for key in ('enabled', 'revision', 'reason')}
-    return None
-
-
 def clear_stop_status(status):
-    return (stop_proof_compatible(status)
+    return (stop_proof_compatible(status) and status.get('robot_stop_uncertain', False) is False
             and status.get('position_lost') is False and status.get('recovery_required') is False
             and status.get('armed') is False
             and (status.get('device') or {}).get('armed') is False
@@ -88,8 +85,9 @@ def clear_stop_status(status):
 
 
 def can_resolve_receipts(status, view):
+    # An open Operator check or a lost position is a separate block. It does not make a confirmed Stop doubtful.
     return (view is not None and not view['unconfirmed'] and not view['pending']
-            and status.get('arming') is False and clear_stop_status(status))
+            and status.get('arming') is False and clear_stop_status(dict(status, recovery_required=False, position_lost=False)))
 
 
 def legacy_retirement(status, stop_id):
@@ -122,6 +120,12 @@ class ExecutorLink:
         self.job_gateway = getattr(client, 'tls', None) is not None
         self.calibration_client = client.for_owner('calibration') if self.job_gateway else client
         self.robot_client, self.robot_lease = robot_client, None
+        self.loop_run = None
+        self.loop_path = root / 'executor-loop.json'
+        try:
+            self.saved_loop = self._load(self.loop_path)
+        except (ValueError, OSError):
+            self.saved_loop = None
         self.teacher_lock = Lock()
         self.teacher_supervision = None
         self.bluetooth = bluetooth
@@ -154,11 +158,11 @@ class ExecutorLink:
             if primary in witness.get('previous', ()) and self.stop_path.is_file():
                 self.storage_check = f'{self.stop_path.name}: Stop publication was interrupted.'
             else:
-                self.journal_fault = f'{self.stop_path.name} is missing or inconsistent. Please call a technician.'
+                self.journal_fault = f'{self.stop_path.name} is missing or inconsistent. Check the saved records.'
             self.stop_latch['pending'] = witness
         elif self.stop_intent:
             if not witness:
-                self.journal_fault = f'{self.stop_witness.name} is missing. Please call a technician.'
+                self.journal_fault = f'{self.stop_witness.name} is missing. Check the saved records.'
             if witness and witness.get('revision') != self.stop_intent.get('revision'):
                 self.stop_latch['pending'] = witness
             elif not self.stop_intent['report']['confirmed']:
@@ -180,13 +184,13 @@ class ExecutorLink:
             if self.manual and any(self.manual.get(key) != active['intent'].get(key)
                                    for key in ('id', 'station', 'boot', 'session', 'stop_generation', 'request_id',
                                                'attestation', 'attested_at')):
-                self.journal_fault = f'{self.manual_path.name} conflicts with its intent. Please call a technician.'
+                self.journal_fault = f'{self.manual_path.name} conflicts with its intent. Check the saved records.'
             elif active['id'] not in archives and not active['committed']:
                 self.manual = dict(self.manual or active['intent'], doubt='Station submission was interrupted.')
             elif active['id'] not in archives and not self.manual:
-                self.journal_fault = f'{self.manual_path.name} is missing or inconsistent. Please call a technician.'
+                self.journal_fault = f'{self.manual_path.name} is missing or inconsistent. Check the saved records.'
         elif self.manual or self.manual_history_directory.exists():
-            self.journal_fault = f'{self.manual_witness.name} is missing. Please call a technician.'
+            self.journal_fault = f'{self.manual_witness.name} is missing. Check the saved records.'
         self.stop_lock, self.stop_receipts, self.manual_lock = Lock(), Lock(), RLock()
         self.stop_send_lock = Lock()
         self.bluetooth_stop_epoch = 0
@@ -207,16 +211,19 @@ class ExecutorLink:
                 self._remember_delivery(self.stop_intent['report'], self.stop_intent)
         except (OSError, ValueError):
             self.unresolved = None
-            self.journal_fault = f'{self.receipt_path.name} is unreadable. Please call a technician.'
+            self.journal_fault = f'{self.receipt_path.name} is unreadable. Check the saved records.'
         self.snapshot_seq = 0
         self.retired_boots = set()
         self.local_status = disconnected()
         self.local_status.update(serial_available=True, commands=agv.commissioning_commands(),
                                  motion_block='Waiting for executor capabilities.')
         self.cached = dict(self.local_status)
-        self.sampled = feedback_clock()
+        self.sampled = self.feedback_sampled = feedback_clock()
+        self.control = {}
+        self.feedback = {}
         self.poll_failed_at = float('-inf')
         self.read_only_native_arm = False
+        self.last_panel_id = None
         self.worker = Thread(target=self._loop, daemon=True, name='agv-executor-heartbeat')
         self.stop_witness_worker = Thread(target=self._write_stop_witnesses, daemon=True, name='agv-stop-witness')
         self.stop_retry_worker = Thread(target=self._retry_stops, daemon=True, name='agv-stop-retry')
@@ -258,7 +265,7 @@ class ExecutorLink:
                 raise ValueError('The manual visit journal has no valid intent.')
             return value
         except (OSError, ValueError):
-            self.journal_fault = f'{path.name} is unreadable. Please call a technician.'
+            self.journal_fault = f'{path.name} is unreadable. Check the saved records.'
 
     def _pending_stop(self):
         return self.stop_latch.get('pending')
@@ -278,7 +285,7 @@ class ExecutorLink:
             try:
                 atomic_json(self.receipt_path, sorted(updated, key=repr), sync_directory=True)
             except OSError:
-                self.journal_fault = f'Cannot save {self.receipt_path.name}. Please call a technician.'
+                self.journal_fault = f'Cannot save {self.receipt_path.name}. Check the saved records.'
             else:
                 self.unresolved = updated
 
@@ -486,7 +493,7 @@ class ExecutorLink:
                     if report['confirmed'] and (
                             self.stop_boot != observed_boot or acquired_at is None or acquired_at <= self.poll_failed_at
                             or previous.get('boot') == report['boot'] and not _same_stop(previous, report)
-                            or lookup_proof and (acquired_at < self.sampled or
+                            or lookup_proof and (acquired_at < self.feedback_sampled or
                                 self.cached.get('stop_generation', -1) > status['stop_generation'])):
                         if not pending:
                             return dict(previous)
@@ -564,6 +571,11 @@ class ExecutorLink:
         origin = (StopReceipt.parse(intent['legacy_origin']) if 'legacy_origin' in intent else
                   StopReceipt(intent['id'], previous.get('boot'), previous.get('generation'), None))
         if view is not None:
+            # The IPC closed this Stop after a review. It has no Stop record any more.
+            if ('stop_record' not in status and previous.get('boot') and can_resolve_receipts(status, view)
+                    and [intent['id'], origin.boot, origin.generation, None] in view.get('reviewed', [])):
+                self._save_stop_report(intent, dict(previous, confirmed=True, record_state='reviewed'), status, acquired_at)
+                return True
             record = status.get('stop_record')
             if (not isinstance(record, dict) or record.get('stop_id') != intent['id']
                     or 'source' not in record or record['source'] is not None
@@ -935,16 +947,20 @@ class ExecutorLink:
         return state
 
     def _call_ipc(self, call, *args, **kwargs):
-        try:
-            return call(*args, **kwargs)
-        except OSError:
-            self._poll_failed()
-            raise
+        # A lost radio packet makes one read fail. The link is lost when the repeated read also fails.
+        for last in (call is not self.client or args[0] not in ('health', 'heartbeat', 'status'), True):
+            try:
+                return call(*args, **kwargs)
+            except OSError:
+                if last:
+                    self._poll_failed()
+                    raise
 
     def _lookup_remote_stop(self, status, acquired_at):
         current = status.get('stop')
         stop_id = (current or {}).get('stop_id')
-        if (status.get('stop_receipt_lookup') is not True or not stop_proof_compatible(status)
+        if (status.get('stop_receipt_lookup') is not True
+                or not (stop_proof_compatible(status) or legacy_stop_history(status))
                 or not isinstance(stop_id, str) or not ID.fullmatch(stop_id)):
             return status, acquired_at, None
 
@@ -954,6 +970,9 @@ class ExecutorLink:
         except StopEvidenceError as exc:
             looked_up = exc.status
         except (OSError, ValueError):
+            # A link failure fences the sample in _apply. Save only the warning.
+            if legacy_stop_history(status):
+                self._retain_v1_lifecycle(status, stop_lifecycle(status), None)
             return status, acquired_at, None
         if (looked_up['boot'] != status['boot'] or looked_up['stop_generation'] < status['stop_generation']
                 or any((looked_up.get('stop') or {}).get(key) != current[key]
@@ -1001,22 +1020,77 @@ class ExecutorLink:
                 return
             self._update_receipts([unknown])
 
+    def _retain_v1_lifecycle(self, status, view, stop_lookup):
+        # Panel confirmation moves identities from pending to proven on V1.
+        # Keep them as history until the IPC supplies V3 proof or retirement.
+        ticket = status['stop']
+        current = StopReceipt.parse([ticket['stop_id'], ticket['boot'], ticket['generation'], None])
+        unknown = current._replace(source=UNKNOWN_STOP_SOURCE)
+        pending = receipt_set(view['pending']) if view is not None else frozenset()
+        if stop_lookup == current.stop_id:
+            if view is not None:
+                pending |= {r for r in receipt_set(view.get('proven', [])) if r[:3] == current[:3]}
+            if status.get('requested_stop') == ticket:
+                record = status.get('stop_record')
+                if (isinstance(record, dict) and record.get('stop_id') == stop_lookup
+                        and 'source' in record and record['source'] is None and 'generation' in record
+                        and record.get('state') in ('pending', 'confirmed', 'retired')
+                        and status.get('stop_receipt_identity') == dict(stop_id=stop_lookup, boot=record.get('boot'), source=None)):
+                    current = StopReceipt.parse([stop_lookup, record.get('boot'), record['generation'], None])
+                elif record is None and isinstance(origin := status.get('stop_receipt_identity'), dict):
+                    # A service restart replaces the ticket. Only the original receipt can retire.
+                    boot = origin.get('boot')
+                    if (isinstance(boot, str) and LEGACY_EXECUTOR_BOOT.fullmatch(boot) and boot != current.boot
+                            and origin == dict(stop_id=stop_lookup, boot=boot, source=None)):
+                        candidates = pending | (self.unresolved or frozenset())
+                        if view is not None:
+                            candidates |= receipt_set(view.get('proven', []))
+                        originals = {r for r in candidates if r.stop_id == stop_lookup
+                                     and r.boot == boot and r.source is None}
+                        if originals:
+                            self._update_receipts(pending | originals, [unknown])
+                            return
+                pending |= {current}
+        if any(r[:3] == current[:3] for r in pending):
+            self._update_receipts(pending, [unknown])
+        else:
+            self._update_receipts(pending | {unknown})
+
     def _retain_remote_stop(self, status, stop_lookup, health):
         receipt = status.get('stop')
         retained = self.remote_stop_pending
         view = stop_lifecycle(status)
         if view is not None or health.get('stop_lifecycle_version') == 1:
             unproven = receipt is not None and not stop_corroborated(status, receipt)
-            if view is not None:
-                proven = receipt_set(view.get('proven', [])) if can_resolve_receipts(status, view) else ()
-                self._update_receipts(receipt_set(view['pending']), proven)
+            if unproven and legacy_stop_history(status):
+                self._retain_v1_lifecycle(status, view, stop_lookup)
+            elif view is not None:
+                resolved = set(receipt_set(view.get('reviewed', [])))
+                if can_resolve_receipts(status, view):
+                    resolved.update(receipt_set(view.get('proven', [])))
+                    # Only a direct lookup supplies both lists. Absence cannot prove a Stop.
+                    if (stop_lookup and status.get('stop_receipt_lookup') is True and not self._pending_stop()
+                            and status.get('position_lost') is False
+                            and view.get('known', False) is False and view.get('proven') == [] and view.get('reviewed') == []
+                            and (receipt or {}).get('stop_id') != stop_lookup
+                            and not {'requested_stop', 'stop_record', 'stop_receipt_identity', 'retired_stop',
+                                     'stop_resolution'}.intersection(status)):
+                        resolved.update(r for r in self.unresolved or ()
+                                        if r.stop_id == stop_lookup and r.boot not in (status['boot'], view['ipc_boot']))
+                self._update_receipts(receipt_set(view['pending']), resolved)
             if view is None or view['unconfirmed'] or view['pending'] or unproven:
                 self.remote_stop_pending = receipt or retained or {'confirmed': False}
-            elif status.get('position_lost') is False and status.get('recovery_required') is False:
+            else:
                 self.remote_stop_pending = None
             if unproven:
                 receipt = dict(receipt, confirmed=False)
             return receipt
+        if receipt and legacy_stop_history(status):
+            # Persist the original identity across a console restart. V1 cannot
+            # satisfy stop_corroborated or clear_stop_status.
+            self._retain_legacy_receipt(status, stop_lookup)
+            self.remote_stop_pending = dict(receipt, confirmed=False)
+            return self.remote_stop_pending
         if status.get('stop_receipt_lookup') is True and stop_proof_compatible(status):
             self._retain_legacy_receipt(status, stop_lookup)
             self.remote_stop_pending = None
@@ -1040,7 +1114,7 @@ class ExecutorLink:
         for ident in sorted({r.stop_id for r in self.unresolved or ()
                              if lifecycle is not None or r.source is None}):
             if lifecycle is not None:
-                if not can_resolve_receipts(status, stop_lifecycle(status)):
+                if not can_resolve_receipts(status, lifecycle) and not lifecycle.get('has_reviews'):
                     break
             elif not clear_stop_status(status) or status.get('arming') is True:
                 break
@@ -1117,7 +1191,7 @@ class ExecutorLink:
                         if (looked_up['boot'] == meta['boot']
                                 and looked_up['stop_generation'] >= status['stop_generation']):
                             status, acquired_at, stop_lookup = looked_up, lookup_at, stop['id']
-                    elif not stop and meta.get('stop_lifecycle_version') != 1:
+                    elif not stop and (meta.get('stop_lifecycle_version') != 1 or legacy_stop_history(status)):
                         status, acquired_at, stop_lookup = self._lookup_remote_stop(status, acquired_at)
                 applied = self._apply(status, identity, meta, acquired_at=acquired_at, stop_lookup=stop_lookup)
                 intent = stop or self.stop_intent
@@ -1125,16 +1199,26 @@ class ExecutorLink:
                     self._observe_stop_status(intent, status, acquired_at=acquired_at)
                 if applied is not None and applied['executor_control_compatible']:
                     self._resolve_receipts(status)
-                    status = self._sync_storage_check(status, identity)
-                    self._retain_panel_visit(status)
-                    self._refresh_manual(status)
+                    with self.manual_lock:
+                        status = self._sync_storage_check(status, identity)
+                        self._retain_panel_visit(status)
+                        self._refresh_manual(status)
+                        pending = status.get('panel_request')
+                        if pending and pending.get('id') != self.last_panel_id:
+                            self.last_panel_id = pending['id']
+                            try:
+                                self._panel_answer(status)
+                            except ValueError:
+                                # A refusal consumes this attempt. Never retry after a fault clears.
+                                pass
                     lease = self.robot_lease
                     if (lease and status.get('owner') == ROBOT_OWNER and status['boot'] == lease['boot']
-                            and applied['robot_step_available']):
+                            and (applied['robot_step_available'] or applied['loop_available'])):
                         try:
                             self._renew_robot_lease(lease)
                         except (OSError, ValueError):
                             pass
+                    self._refresh_loop(status)
             except JobEvidenceError as exc:
                 with self.manual_lock:
                     if self.manual and not self.manual.get('doubt'):
@@ -1167,7 +1251,7 @@ class ExecutorLink:
             same_boot = self.stop_boot == boot
             if acquired_at <= self.poll_failed_at or (not same_boot and (
                     meta is None or meta.get('boot') != boot or boot in self.retired_boots
-                    or self.stop_boot is not None and acquired_at < self.sampled)):
+                    or self.stop_boot is not None and acquired_at < self.feedback_sampled)):
                 return None if track_acquisition else self.status()
             health = self.cached.get('executor_health', {}) if meta is None else meta
             complete = health.get('protocol') == PROTOCOL and health.get('operator_snapshots') is True
@@ -1180,13 +1264,14 @@ class ExecutorLink:
                 validate_operator_snapshot(status)
                 if health.get('gateway_enabled') is True and 'owner' not in status:
                     raise ValueError('The IPC snapshot has no owner field.')
-                if same_boot and status['snapshot_seq'] <= self.snapshot_seq:
-                    return None if track_acquisition else self.status()
-            elif acquired_at < self.sampled:
+            elif acquired_at < self.feedback_sampled:
                 return None if track_acquisition else self.status()
             link_lost = self.sampled <= self.poll_failed_at
             # A command reply cannot restore control after link loss.
             if complete and link_lost and meta is None:
+                return None if track_acquisition else self.status()
+            if complete and same_boot and status['snapshot_seq'] <= self.snapshot_seq:
+                self._merge_feedback(status, acquired_at)
                 return None if track_acquisition else self.status()
             compatible = (complete and stop_proof_compatible(health) and stop_proof_compatible(status)
                           and (health.get('stop_lifecycle_version') != 1 or stop_lifecycle(status) is not None))
@@ -1198,15 +1283,15 @@ class ExecutorLink:
             manual_id = status.get('latest_manual_job_id')
             archives = (self.manual_marker or {}).get('archives', {})
             if (not self.journal_fault and manual_id and not self.manual
-                    and ('latest_panel_visit_station' not in status or manual_id in archives)
+                    and manual_id in archives  # The IPC starts visits too: its screen and Release Pause.
                     and not (self.manual_history_directory / f'{manual_id}.json').is_file()):
-                self.journal_fault = f'{self.manual_path.name} is missing. Please call a technician.'
+                self.journal_fault = f'{self.manual_path.name} is missing. Check the saved records.'
                 missing_manual = True
             if meta is not None:
                 self.identity = identity
             history = {key: self.cached.get(key, []) for key in ('recent_jobs', 'recent_raw', 'raw_settings')
                        if self.job_gateway and same_boot}
-            cached = dict(self.local_status, executor_health=health, **history)
+            cached = dict(executor_health=health, **history)
             if not compatible or self.identity and self.identity['session'] != status.get('session'):
                 self.identity = None
             elapsed = feedback_clock() - acquired_at
@@ -1221,6 +1306,11 @@ class ExecutorLink:
                            and (module_owner or status.get('controller_lease_remaining_s', 0) > elapsed)
                            and (confirmation is None or confirmation > elapsed)
                            and (not module_owner or status.get('module_lease_id') and confirmation is not None))
+            panel = status.get('panel') or {}
+            cached.update(stop_latched=status.get('stop') is not None,
+                          panel={k: panel[k] for k in ('action', 'reason') if k in panel},
+                          **{k: deepcopy(status.get(k)) if compatible else None
+                             for k in ('hand_remote', 'display_pattern', 'homing')})
             status = self._retain_staffed_stop(status)
             receipt = self._retain_remote_stop(status, stop_lookup, health)
             arm_known = valid_grant if status['armed'] else not status.get('arming') and device.get('armed') is False
@@ -1230,7 +1320,8 @@ class ExecutorLink:
                     receipt = self.remote_stop_pending = dict(self.cached['executor_stop'], confirmed=False)
             if complete:
                 self._recheck_stop(status)
-            staff = bool(compatible and receipt and status.get('staff_stop_approval_nonce')
+            staff = bool(compatible and receipt and receipt == status.get('stop') and not receipt['confirmed']
+                         and status.get('staff_stop_approval_nonce')
                          and device.get('armed') is False)
             cached.update(executor_stop=receipt, staff_stop_available=staff,
                           staff_stop_ticket=dict(stop_id=receipt['stop_id'], generation=receipt['generation'])
@@ -1251,7 +1342,6 @@ class ExecutorLink:
             staff_ready = (bool(compatible and self.identity and status.get('session') == self.identity['session']
                                 and health.get('staff_stop_key_check') is True and status.get('staff_stop_ready') is True)
                            if status.get('wired_link_managed') is True else None)
-            self._merge_feedback(cached, status, acquired_at)
             cached.update(
                 low_battery_review_id=operator_approval.review_id(status.get('low_battery_approval_nonce')),
                 executor_boot=boot,
@@ -1259,15 +1349,17 @@ class ExecutorLink:
                 executor_stop_proof_version=status.get('stop_proof_version') if compatible else None,
                 executor_staff_stop_key_check=True,
                 executor_staff_stop_ready=staff_ready,
-                feedback_age_clock='boottime' if status.get('feedback_age_clock') == 'boottime' else None,
                 raw_settings_active=status.get('raw_settings_active', False),
                 raw_review_pending=status.get('raw_review_pending', False),
-                dev_pose_bypass=dev_pose_bypass_status(status.get('dev_pose_bypass')),
+                dev_holds=status.get('dev_holds'),
+                beep_muted=status.get("beep_muted"), stop_limits=status.get("stop_limits"), arm_force=status.get("arm_force"), arm_joints=status.get("arm_joints"),
+                dev_review=status.get("dev_review"), dev_mode=status.get("dev_mode"), plc_reading=status.get("plc_reading"),
                 dev_ack_reset=compatible and status.get('dev_ack_reset') is True,
                 dev_clear_stop=compatible and status.get('dev_clear_stop') is True,
-                ack_attribution_lost=status.get('ack_attribution_lost') is True,
                 executor_session=status.get('session') if self.identity else None,
-                executor_job=status['job'],
+                stop_auto_confirm=status.get('stop_auto_confirm'),
+                last_auto_confirm=status.get('last_auto_confirm'),
+                executor_job=status['job'], latest_job_id=status.get('latest_job_id'),
                 executor_manual_job_id=manual_id,
                 **{key: status.get(key) for key in (
                     'heartbeat_interval_s', 'lease_limit_s',
@@ -1284,12 +1376,22 @@ class ExecutorLink:
                               recent_jobs=status.get('recent_jobs', cached.get('recent_jobs', [])),
                               recent_raw=status.get('recent_raw', cached.get('recent_raw', [])),
                               raw_settings=status.get('raw_settings', cached.get('raw_settings', [])))
-            self.cached = cached
+            self._merge_feedback(status, acquired_at, control=cached)
         if missing_manual:
             self.stop(trigger_code='evidence_failure')
         return self.status()
 
-    def _merge_feedback(self, cached, status, acquired_at):
+    def _merge_feedback(self, status, acquired_at, *, control=None):
+        # Request time orders feedback. Only the control reply can renew the lease.
+        if self.device_identity is None or acquired_at >= self.feedback_sampled:
+            self.feedback = self._feedback_fields(status, (control or self.control)['executor_health'])
+            self.feedback_sampled = acquired_at
+        if control is not None:
+            self.control = control
+            self.sampled = acquired_at
+        self.cached = self.local_status | self.feedback | self.control
+
+    def _feedback_fields(self, status, health):
         device = dict(status['device'])
         key = status['boot'], device.get('connection_id')
         if key != self.device_identity:
@@ -1298,16 +1400,17 @@ class ExecutorLink:
         self.sequence += 1
         station_count = (device.get('status') or {}).get('max_stations')
         if (type(station_count) is int and device.get('status_time')
-                and cached.get('executor_health', {}).get('simulated') is False):
+                and health.get('simulated') is False):
             self.last_rs485_station_count = dict(
                 value=station_count, current_station=device['status'].get('current_station'),
                 observed_at=device['status_time'], source='IPC executor RS485')
         for field in ('armed', 'stop_generation', 'motion_block'):
             device.pop(field, None)
-        cached.update(device, wired_port='IPC executor', connection_id=self.connection_id,
-                      sequence=self.sequence, executor_observed_utc=time(), battery_bms=status.get('battery_bms'),
-                      executor_reachable=True, error=device.get('error'))
-        self.sampled = acquired_at
+        return dict(device, wired_port='IPC executor', connection_id=self.connection_id,
+                    sequence=self.sequence, executor_observed_utc=time(), battery_bms=status.get('battery_bms'),
+                    feedback_age_clock='boottime' if status.get('feedback_age_clock') == 'boottime' else None,
+                    ack_attribution_lost=status.get('ack_attribution_lost') is True,
+                    executor_reachable=True, error=device.get('error'))
 
     def _motion_reason(self):
         status = self.cached
@@ -1350,10 +1453,11 @@ class ExecutorLink:
             age = self.cached.get('status_age_s')
             now = feedback_clock()
             elapsed = now - self.sampled
+            feedback_elapsed = now - self.feedback_sampled
             remote_pending = self._remote_pending()
             state = dict(deepcopy(self.cached), sequence=self.sequence, console_instance=self.console_instance,
                          read_only_native_arm=self.read_only_native_arm,
-                         status_age_s=None if age is None else age + elapsed, manual_visit=deepcopy(manual),
+                         status_age_s=None if age is None else age + feedback_elapsed, manual_visit=deepcopy(manual),
                          manual_visit_history=deepcopy(self.manual_history))
             if self.sampled <= self.poll_failed_at:
                 receipt = state.get('executor_stop')
@@ -1362,16 +1466,20 @@ class ExecutorLink:
                              executor_stop=dict(receipt, confirmed=False) if receipt else None,
                              staff_stop_available=False, staff_stop_ticket=None,
                              error='Executor unavailable. Use the AGV e-stop if needed.')
-            # The IPC switch and the wired AGV report have independent sample times.
-            state['dev_pose_bypass_age_s'] = elapsed
+            # The IPC status and the wired AGV report have independent sample times.
+            state['ipc_status_age_s'] = elapsed
             if not state.get('executor_reachable') or not 0 <= elapsed < RECIPE_STALE_S:
-                state['dev_pose_bypass'] = None
+                state['dev_mode'] = None
             state['stale'] = state.get('stale') or state.get('executor_reachable') is False
             state['stop_unconfirmed'] = pending is not None or remote_pending
             health = state.get('executor_health') or {}
             state['robot_step_available'] = bool(self.robot_client and self.identity and state.get('executor_reachable')
                 and state.get('executor_control_compatible') and health.get('simulated') is True
                 and health.get('job_types', {}).get('robot_step') == 1)
+            state['loop_available'] = bool(self.job_gateway and self.robot_client and self.identity
+                and state.get('executor_reachable') and state.get('executor_control_compatible')
+                and health.get('job_types', {}).get('pick_place_loop') == 1)
+            state['pick_place_loop'] = deepcopy(self.loop_run)
             age = state['status_age_s']
             for field, adjustment in (('heartbeat_age_s', elapsed), ('lease_remaining_s', -elapsed),
                                       ('arm_confirmation_remaining_s', -elapsed)):
@@ -1380,11 +1488,13 @@ class ExecutorLink:
             if isinstance(state.get('trip'), dict):
                 for field in ('elapsed_s', 'no_progress_s'):
                     if type(state['trip'].get(field)) in (int, float):
-                        state['trip'][field] += elapsed
+                        state['trip'][field] += feedback_elapsed
             if type(state.get('link_display_down')) is bool:
                 state['wired_link_down'] = state['link_display_down'] or (age is not None and age >= STALE_AFTER)
             fresh = (state.get('executor_reachable') and state.get('connected') and not state.get('stale')
                      and age is not None and 0 <= age < RECIPE_STALE_S)
+            if not fresh or elapsed >= RECIPE_STALE_S or self.feedback_sampled != self.sampled:
+                state['hand_remote'] = state['panel'] = None
             if state.get('executor_reachable') is False:
                 state.update(heartbeat_age_s=None, lease_remaining_s=None)
             lease = state.get('lease_remaining_s')
@@ -1487,7 +1597,7 @@ class ExecutorLink:
                     raise ValueError(path)
         except (OSError, ValueError) as exc:
             name = getattr(exc, 'filename', None) or str(exc)
-            self.journal_fault = f'{name}: retained manual evidence is missing or inconsistent. Please call a technician.'
+            self.journal_fault = f'{name}: retained manual evidence is missing or inconsistent. Check the saved records.'
 
     def _write_manual(self, path, value):
         try:
@@ -1561,11 +1671,11 @@ class ExecutorLink:
         if intent is None:
             return
         previous = intent['result']
-        if intent.get('doubt'):
-            if not status.get('operator_check'):
-                self._manual_hold(intent, intent['doubt'])
+        doubt = intent.get('doubt')
+        if doubt and status.get('operator_check'):
             return
-        if previous and previous['state'] not in PENDING_STATES:
+        if not doubt and previous and previous['state'] not in PENDING_STATES:
+            self._acknowledge_manual(intent['id'])
             return
         try:
             status = self._call_ipc(self.client, 'status', {'job_id': intent['id']})
@@ -1577,13 +1687,21 @@ class ExecutorLink:
         with self.manual_lock:
             if self.manual is not intent:
                 return
-            if not self._same_manual_authority(intent, status) or status['job'] is None:
+            job = status['job']
+            if job and job['state'] == 'stopped' and job.get('error') == 'power cycle':
+                # The IPC closed this visit when it started. Homing checks the position.
+                self._archive_manual(dict(intent, result=job, acknowledged=True))
+            elif doubt:
+                self._manual_hold(intent, doubt)
+            elif not self._same_manual_authority(intent, status) or job is None:
                 self._manual_hold(intent, 'The station visit outcome is uncertain. Check the AGV station.')
             else:
                 try:
-                    self._record_manual(intent, status['job'])
+                    self._record_manual(intent, job)
                 except ValueError as exc:
                     self._manual_hold(intent, str(exc))
+                else:
+                    self._acknowledge_manual(intent['id'])
 
     def _retain_panel_visit(self, status):
         station = status.get('latest_panel_visit_station')
@@ -1694,13 +1812,47 @@ class ExecutorLink:
                 raise
             return self.status()
 
+    def _review_ready(self):
+        # A review only closes a record. An open Stop stays open and still blocks Arm. After an IPC restart
+        # the console copy of the Stop closes only after the review, so that copy must not block the review.
+        stop = self._pending_stop()
+        if self.journal_fault or stop and not (stop.get('report') or {}).get('received'):
+            raise ValueError(self.journal_fault or 'Stop unconfirmed. Verify a safe halt first.')
+
+    def _panel_answer(self, state):
+        pending = state['panel_request']
+        check = state.get('operator_check') or {}
+        body = dict(executor_boot=state['boot'], executor_session=state['session'],
+                    stop_generation=state['stop_generation'], job_id=pending['job_id'],
+                    location=check.get('location'), confirmed=True, choice='abort', operator='IPC panel')
+        with self.manual_lock:
+            if pending['action'] != 'discard_home' and (
+                    not check or pending['job_id'] != check.get('job_id')
+                    or self.manual and self.manual['id'] != pending['job_id']):
+                raise ValueError('Select the retained manual station visit and confirm its disposition.')
+            identity = self.pulse()
+            self._reviewed(body, identity)
+            request = dict(identity, stop_generation=body['stop_generation'], panel_id=pending['id'])
+            if pending['action'] == 'discard_home':
+                self._review_ready()
+                return self.request('operator_check', request)
+            return self.dev_review(request, panel=True)
+
+    def dev_review(self, body, *, panel=False):
+        with self.manual_lock:
+            self._review_ready()
+            context, visit = self.storage_context, self.manual or {}
+            reply = self.request('operator_check', body) if panel else self.client('dev-pose-bypass', body)
+            if reply.get('approved') is not True or not isinstance(check := reply.get('reviewed'), dict): raise ValueError('The executor did not confirm the operator decision.')
+            if visit and check.get('manual') and visit['id'] == check.get('job_id'): self._archive_manual(dict(visit, operator_check=check, acknowledged=True))
+            if self.storage_check and self.storage_context is context and self.storage_check == check.get('reason') and (
+                context['job_id'] or visit.get('id')) == check.get('job_id') and context['run_id'] == check.get('run_id'): self._clear_storage_check()
+            return reply
+
     def _operator_check(self, body):
         identity = self.pulse()
         self._reviewed(body, identity)
-        if self.journal_fault:
-            raise ValueError(self.journal_fault)
-        if self._pending_stop():
-            raise ValueError('Stop unconfirmed. Verify a safe halt first.')
+        self._review_ready()
         payload = {key: body[key] for key in
                    ('confirmed', 'choice', 'operator', 'location', 'basket', 'job_id', 'step',
                     'stop_generation') if key in body}
@@ -1712,7 +1864,8 @@ class ExecutorLink:
                     or payload.get('basket') is not None):
                 raise ValueError('Select the retained manual station visit and confirm its disposition.')
             acquired_at = feedback_clock()
-            state = self.request('operator_check', dict(identity, **payload))
+            request = dict(identity, **payload)
+            state = self.request('operator_check', request)
             if not self._decision_applied(state, dict(identity, **payload)):
                 raise ValueError('The executor did not confirm the operator decision.')
             if intent and intent['id'] == payload.get('job_id'):
@@ -1731,12 +1884,10 @@ class ExecutorLink:
     def _acknowledge_manual(self, job_id):
         with self.manual_lock:
             intent = self.manual
-            if intent is None and self.manual_history and job_id == self.manual_history['id']:
-                return self.status()
             result = (intent or {}).get('result') or {}
             if (not intent or job_id != intent['id'] or intent.get('doubt')
                     or result.get('state') != 'done' or result['outcome'] != 'succeeded'):
-                raise ValueError('Confirm the outcome of the retained station visit first.')
+                return
             try:
                 observed = self.request('status', {'job_id': job_id})
             except JobEvidenceError as exc:
@@ -1744,9 +1895,9 @@ class ExecutorLink:
                 raise
             if observed.get('evidence_faults') or observed.get('job') != result:
                 self._manual_hold(intent, 'The saved station result differs from the IPC evidence.')
-                raise ValueError('Check the retained station visit against the IPC evidence.')
-            self._archive_manual(dict(intent, acknowledged=True))
-        return self.status()
+                return
+            if not (observed.get('operator_check') or self.journal_fault or self.storage_check):
+                self._archive_manual(dict(intent, acknowledged=True, automatic=True))
 
     def _archive_manual(self, history):
         if self.manual_history_directory.is_symlink():
@@ -1823,7 +1974,7 @@ class ExecutorLink:
             acquired_at = feedback_clock()
             state = self._call_ipc(self.client, 'claim', dict(identity, stop_generation=present['stop_generation']))
             return self._apply(state, acquired_at=acquired_at) or self.status()
-        if requested == ROBOT_OWNER and not self.status()['robot_step_available']:
+        if requested == ROBOT_OWNER and not (self.status()['robot_step_available'] or self.status()['loop_available']):
             raise ValueError('The IPC job gateway is unavailable for this action.')
         if owner == requested and (owner != ROBOT_OWNER or self.robot_lease):
             return self.status()
@@ -1852,6 +2003,7 @@ class ExecutorLink:
         return self.status()
 
     def submit(self, body, *, browser_enrollment=None, approval_key=None):
+        loop = None
         action, command = body.get('action'), body.get('command')
         if action in ('connect', 'disconnect') and self.cached.get('executor_health', {}).get('wired_link_managed'):
             raise ValueError('The IPC manages the wired AGV link and retries automatically.')
@@ -1860,8 +2012,6 @@ class ExecutorLink:
         if action == 'send' and command == 'stop':
             self.stop({'stop_id': body.get('request_id')})
             return self.status()
-        if action == 'acknowledge_station':
-            return self._acknowledge_manual(body.get('job_id'))
         if action == 'operator_check':
             return self._operator_check(body)
         reconnect_generation = None
@@ -1883,6 +2033,7 @@ class ExecutorLink:
         if action == 'send' and command == 'call_station':
             return self._manual_visit(body)
         identity = self.pulse()
+        if action in ('clear_stop', 'take_back_control', 'staff_stop') and 'dev_reset' in body: identity['dev_reset'] = body['dev_reset']
         if action in ('wired_speed', 'take_back_control', 'reset_ack', 'clear_stop'):
             self._reviewed(body, identity)
             if not self.cached.get('executor_control_compatible') or not self.job_gateway:
@@ -1996,8 +2147,25 @@ class ExecutorLink:
                         raise ValueError('Enroll this browser again before confirming Arm for a module.')
                     fields = {'confirmed', 'operator', 'owner', 'lease_id'}
                     if body.get('executor_owner') == ROBOT_OWNER:
-                        fields.add('station')
-                        if not self.status()['robot_step_available'] or not self.robot_lease:
+                        state = self.status()
+                        lease = self.robot_lease
+                        if isinstance(confirmation, dict) and 'loop' in confirmation:
+                            fields.add('loop')
+                            loop = confirmation['loop']
+                            report = state.get('status') or {}
+                            age = state.get('status_age_s')
+                            if (not state['loop_available'] or not lease or lease['boot'] != identity['boot']
+                                    or not isinstance(loop, dict) or not isinstance(loop.get('params'), dict)
+                                    or not state.get('connected') or state.get('stale') or age is None or not 0 <= age < RECIPE_STALE_S
+                                    or report.get('stopped') is not True or report.get('actual_speed_m_h') != 0
+                                    or state.get('armed') or state.get('arming') or state.get('executor_job')
+                                    or state.get('operator_check') or state.get('manual_visit') or state.get('raw_review_pending')
+                                    or state.get('recipe_active') or state.get('programme_motion_block')
+                                    or state.get('recovery_required') or state.get('position_lost')):
+                                raise ValueError('Check the loop lease and idle state.')
+                        elif state['robot_step_available'] and lease:
+                            fields.add('station')
+                        else:
                             raise ValueError('No current module lease matches this request. Claim ownership first.')
                     if not isinstance(confirmation, dict) or set(confirmation) != fields:
                         raise ValueError('Enter the operator name and confirm at the e-stop before arming this module.')
@@ -2006,6 +2174,8 @@ class ExecutorLink:
             action = 'status_read'
         if action not in ('connect', 'disconnect', 'arm', 'disarm', 'status_read', 'low_battery_override'):
             raise ValueError('Only executor job controls are available on this installation.')
+        if loop is not None:
+            return self._start_loop(identity, loop, lease)
         acquired_at = feedback_clock()
         try:
             status = self.request(action, identity)
@@ -2022,6 +2192,95 @@ class ExecutorLink:
             raise ValueError(self.line_link.failure_message()) from exc
         return self._apply(status, acquired_at=acquired_at) or self.status()
 
+    def _start_loop(self, identity, loop, lease):
+        generation = identity['stop_generation']
+        payload = dict(loop, type='ur_pose' if 'pose' in loop['params'] else 'pick_place_loop', version=1, lease_id=lease['lease_id'],
+                       stop_generation=generation)
+        payload.pop("tanks_clear_equipment_off", None)
+        acquired_at = feedback_clock()
+        try:
+            status = self.request('arm', identity)
+            applied = self._apply(status, acquired_at=acquired_at) or self.status()
+            if (not applied['armed'] or applied.get('armed_for') != ROBOT_OWNER or self.robot_lease is not lease
+                    or applied['stop_generation'] != generation or not applied.get('module_attestation')):
+                raise ValueError('Check the IPC Arm reply before you start the loop.')
+        except Exception as exc:
+            # Stop also invalidates a delayed Arm request for this generation.
+            self.stop()
+            if isinstance(exc, OSError):
+                raise ValueError(self.line_link.failure_message()) from exc
+            raise
+        # Journal only the reviewed inputs. Never replay the Arm or submit request.
+        saved = dict(job_id=loop['job_id'], params=loop['params'])
+        try:
+            atomic_json(self.loop_path, saved, sync_directory=True)
+        except Exception:
+            self.stop()
+            raise
+        with self.lock:
+            self.saved_loop = saved
+            previous = self.loop_run
+            self.loop_run = run = dict(saved, job=None)
+        try:
+            job = self.request('submit', payload, client=self.robot_client.request)
+            _validate_job_evidence(job)
+            _validate_reply_identity('submit', payload, job)
+        except Exception:
+            # A missing reply can hide an accepted job. Never submit it again.
+            try:
+                job = self.robot_job_snapshot(payload['job_id'])['job']
+                _validate_job_evidence(job)
+                _validate_reply_identity('submit', payload, job)
+            except Exception:
+                self.stop()
+                with self.lock:
+                    if self.loop_run is run and run['job'] is None:
+                        self.loop_run = previous
+                raise
+        with self.lock:
+            if run['job'] is None:
+                run['job'] = job
+        return self.status()
+
+    def _refresh_loop(self, status):
+        run = self.loop_run
+        if not run and isinstance(saved := self.saved_loop, dict):
+            ident, params = saved.get('job_id'), saved.get('params')
+            if not isinstance(ident, str) or not ID.fullmatch(ident) or not isinstance(params, dict):
+                return
+            job = status.get('job')
+            if not job or job.get('job_id') != ident:
+                if not self.robot_client or not status.get('latest_job_id'):
+                    return
+                try:
+                    job = self.robot_job_snapshot(ident)["job"]
+                except OSError:
+                    return
+                except ValueError:
+                    self.saved_loop = None  # The IPC does not have this job.
+                    return
+            _validate_job_evidence(job)
+            step = (job.get('checkpoint') or {}).get('loop')
+            if (job['job_id'] != ident or job.get('client_name') != ROBOT_OWNER
+                    or not isinstance(step, dict) or step.get('transfers') != params.get('transfers')
+                    or job.get('params', params) != params):
+                return
+            with self.lock:
+                if self.loop_run is None and self.saved_loop is saved:
+                    self.loop_run = dict(job_id=ident, params=params, job=job)
+            return
+        if not run or (run['job'] or {}).get('outcome') is not None:
+            return
+        job = status.get('job')
+        if not job or job['job_id'] != run['job_id']:
+            if status.get('latest_job_id') != run['job_id']:
+                return
+            job = self.robot_job_snapshot(run['job_id'])['job']
+        _validate_job_evidence(job)
+        with self.lock:
+            if run is self.loop_run:
+                run['job'] = job
+
     @contextmanager
     def recording_context(self):
         with self.lock:
@@ -2029,7 +2288,7 @@ class ExecutorLink:
             yield (dict(connection_id=self.connection_id, executor_boot=state['executor_boot'],
                         settings=dict(state['settings']),
                         executor_reachable=self.sampled > self.poll_failed_at and state['executor_reachable'],
-                        observed_utc=state['executor_observed_utc'], age_s=feedback_clock()-self.sampled)
+                        observed_utc=state['executor_observed_utc'], age_s=feedback_clock()-self.feedback_sampled)
                    if state.get('connected') else None)
 
     def state_sample(self):

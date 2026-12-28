@@ -7,6 +7,7 @@ import ConfirmationService from 'openvue/confirmationservice';
 import ToastService from 'openvue/toastservice';
 import StopBar from './StopBar.vue';
 import AgvPage from './AgvPage.vue';
+import StopLimits from './StopLimits.vue';
 import { useAgv } from './useAgv.js';
 import { connectionKey, exportRecord, journalKey, markdown, newSession, sessionKey } from '../app/anodizing_web/web/agv-record.mjs';
 
@@ -64,37 +65,23 @@ it('keeps the stop badge concise while retaining report and transport details', 
   expect(app.get('#agv-pause-why').text()).toBeTruthy();
 });
 
-it('shows the IPC power block when the UR10e dashboard is disconnected', async () => {
+it('reads the UR10e power state only on the Overview tab', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const block = 'The UR10e dashboard does not respond.';
-  let urState = { reachable: false, block };
-  const urRequests = () => fetch.mock.calls.filter(([path]) => path === '/api/ur-power');
-  await open((body, path) => path === '/api/ur-power' ? urState : {});
-  expect(urRequests()).toHaveLength(0);
-
+  const urRequests = () => fetch.mock.calls.filter(([path]) => path === '/api/ur-power').length;
+  await open((body, path) => path === '/api/ur-power' ? { text: 'Arm off', reason: '', actions: ['arm_on'] } : { executor_link: true });
+  expect(app.get('[data-ui="agv.power"]').text()).toContain('Arm off');
+  expect(urRequests()).toBe(1);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(urRequests()).toBe(2);
   await app.get('[data-ui="agv.tabs.details"]').trigger('click');
-  await flushPromises();
-  const panel = app.find('[data-ui="agv.ur.status.panel"]');
-  expect(panel.isVisible()).toBe(true);
-  expect(panel.text()).toContain('Disconnected');
-  expect(panel.text()).toContain(block);
-  const [[, options]] = urRequests();
-  expect(options.method ?? 'GET').toBe('GET');
-  expect(options.body).toBeUndefined();
-
-  urState = { reachable: true, mode: 'IDLE', program_state: 'STOPPED', block: '' };
-  await vi.advanceTimersByTimeAsync(1500);
-  expect(panel.text()).toContain('Connected');
-  expect(panel.text()).not.toContain(block);
-
-  await app.get('[data-ui="agv.bluetooth.wiredtab"]').trigger('click');
-  await vi.advanceTimersByTimeAsync(1500);
-  expect(urRequests()).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(app.find('[data-ui="agv.power"]').exists()).toBe(false);
+  expect(urRequests()).toBe(2);
 });
 
 it.each([
-  [true, 'AGV link: connected'],
-  [false, 'AGV link down: retrying (IPC)'],
+  [true, 'AGV link: OK'],
+  [false, 'AGV link: Lost'],
 ])('shows only the read-only IPC wire status in the controls and Connection tab', async (connected, label) => {
   await open(() => ({ executor_link: true, executor_reachable: true,
     executor_health: { wired_link_managed: true }, connected,
@@ -112,7 +99,7 @@ it('uses the IPC link alarm with hysteresis while keeping stale feedback unavail
   let linkDown = false;
   let stale = true;
   const agv = await open(() => ({ executor_link: true, executor_reachable: true,
-    executor_health: { wired_link_managed: true }, wired_link_down: linkDown, stale }), 'off');
+    executor_health: { wired_link_managed: true }, wired_link_down: linkDown, stale, recipe_active: stale }), 'off');
   const badge = app.get('#agv-link');
   expect(badge.text()).toMatch(/waiting.*feedback/i);
   expect(app.get('#agv-alarms').text()).not.toMatch(/Link stale|link down/i);
@@ -120,15 +107,15 @@ it('uses the IPC link alarm with hysteresis while keeping stale feedback unavail
 
   linkDown = true;
   await agv.refreshPorts();
-  expect(badge.text()).toBe('AGV link down: retrying (IPC)');
+  expect(badge.text()).toBe('AGV link: Lost');
 
   stale = false;
   await agv.refreshPorts();
-  expect(badge.text()).toBe('AGV link down: retrying (IPC)');
+  expect(badge.text()).toBe('AGV link: Lost');
 
   linkDown = false;
   await agv.refreshPorts();
-  expect(badge.text()).toBe('AGV link: connected');
+  expect(badge.text()).toBe('AGV link: OK');
 });
 
 it('debounces the idle link badge and Fault without making expired feedback eligible for control', async () => {
@@ -137,21 +124,33 @@ it('debounces the idle link badge and Fault without making expired feedback elig
     executor_health: { wired_link_managed: true, simulated: false }, wired_link_down: false,
     status_time: stamp, status_age_s: 2.9, status: { ...status, paused: true } }), 'off');
   const badge = app.get('#agv-link');
-  expect(badge.text()).toBe('AGV link: connected');
+  expect(badge.text()).toBe('AGV link: OK');
   expect(badge.classes()).toContain('p-tag-success');
   expect(app.text()).toContain('No fault');
 
+  // One late reply does not lock the page while the AGV stands idle.
   await vi.advanceTimersByTimeAsync(200);
-  expect(agv.stale).toBe(true);
-  expect(agv.freshReport).toBeNull();
-  expect(agv.armReason).toMatch(/last status reading/);
-  expect(agv.commandReason('call_station', 2)).toMatch(/last status reading/);
-  expect(badge.text()).toBe('AGV link: connected');
+  expect(agv.stale).toBe(false);
+  expect(agv.armReason).not.toMatch(/last status reading/);
+  expect(agv.commandReason('call_station', 2)).not.toMatch(/last status reading/);
+  expect(badge.text()).toBe('AGV link: OK');
   expect(badge.classes()).toContain('p-tag-success');
   expect(app.text()).toContain('No fault');
 
   await vi.advanceTimersByTimeAsync(2000);
-  expect(badge.text()).toBe('AGV link down: retrying (IPC)');
+  expect(agv.freshReport).not.toBeNull();
+  expect(badge.text()).toBe('AGV link: Late');
+  expect(agv.alarms.some(alarm => alarm.text.includes('AGV link down'))).toBe(true);
+  agv.state.wired_link_down = true;
+  agv.state.link_display_down = false;
+  agv.state.feedback_idle_limit_s = 10;
+  agv.state.status = {};
+  await vi.advanceTimersByTimeAsync(100);
+  expect(badge.text()).toBe('AGV link: Late');
+  await vi.advanceTimersByTimeAsync(4900);
+  expect(badge.text()).toBe('AGV link: Lost');
+  expect(agv.freshReport).toBeNull();
+  expect(agv.commandReason('call_station', 2)).toMatch(/last status reading/);
   expect(app.text()).not.toContain('No fault');
 });
 
@@ -172,7 +171,7 @@ it.each([
   expect(app.text()).not.toContain('No fault');
 });
 
-it('requires an in-page confirmation for the current staffed Stop ticket', async () => {
+it('confirms the current staffed Stop ticket with one press', async () => {
   let generation = 7;
   let ticket = 'staff-ticket-1';
   const calls = [];
@@ -185,20 +184,41 @@ it('requires an in-page confirmation for the current staffed Stop ticket', async
       operator_check: { reason: 'Verify physical location.' } };
   }, 'off');
   const card = app.get('[data-ui="agv.check.panel"]');
-  expect(card.get('[data-ui="agv.stop.staff"]').text()).toBe('I see the AGV is stopped');
-  expect(card.get('[data-ui="agv.check.unsure"]').isVisible()).toBe(true);
+  expect(card.get('[data-ui="agv.stop.staff"]').text()).toBe('I see that the AGV has stopped · Unblock');
   expect(app.findAll('[data-ui="agv.stop.staff"]')).toHaveLength(1);
-  await card.get('[data-ui="agv.stop.staff"]').trigger('click');
-  expect(calls).toEqual([]);
   generation++;
   ticket = 'staff-ticket-2';
   await agv.refreshPorts();
-  expect(app.find('[data-ui="agv.stop.staff.confirm"]').exists()).toBe(false);
   await card.get('[data-ui="agv.stop.staff"]').trigger('click');
-  await card.get('[data-ui="agv.stop.staff.confirm"]').trigger('click');
   await flushPromises();
   expect(calls).toEqual([expect.objectContaining({ action: 'staff_stop', stop_id: 'staff-ticket-2',
     confirmed: true, ticket_generation: 8, executor_boot: 'ipc-boot', stop_generation: 8 })]);
+});
+
+it.each([true, false])('unblocks with one press in Dev mode (UR10e required %s)', async required => {
+  const calls = [];
+  let stopped = false, checking = true;
+  await open(body => {
+    if (body) calls.push(body);
+    if (body?.action === 'staff_stop') stopped = true;
+    if (body?.action === 'operator_check') checking = false;
+    return { dev_mode: true, executor_link: true, executor_reachable: true, executor_boot: 'boot-1', executor_session: 'session-1', stop_generation: 7,
+      stop_unconfirmed: !stopped, staff_stop_available: true, staff_stop_ticket: stopped ? null : { stop_id: 'stop-1', generation: 7 },
+      executor_stop: { stop_id: 'stop-1', generation: 7, boot: 'boot-1', confirmed: stopped, devices: { robot: { required } },
+        ...(stopped ? { stop_proof: 'staffed', operator: 'Dev console' } : {}) },
+      status: { ...status, max_stations: 8, current_station: 5, target_station: 1, station_arrival: false, paused: true },
+      manual_visit: checking ? { id: 'visit-1', station: 1, result: { outcome: 'unknown' } } : null,
+      operator_check: checking ? { reason: 'Travel pose', location: 'between stations 5 and 1', job_id: 'visit-1', basket: null, manual: true } : null };
+  });
+  const press = app.get('[data-ui="agv.stop.staff"]');
+  expect(press.text().includes('UR10e')).toBe(required);
+  await press.trigger('click');
+  await vi.waitFor(() => expect(calls).toHaveLength(2), { timeout: 2000 });
+  expect(calls[0]).toMatchObject({ action: 'staff_stop', stop_id: 'stop-1', confirmed: true });
+  expect(calls[0].robot_observed_stopped).toBe(required ? true : undefined);
+  expect(calls[1]).toMatchObject({ action: 'operator_check', choice: 'abort', location: 'between stations 5 and 1', confirmed: true });
+  await flushPromises();
+  expect(app.find('[data-ui="agv.check.panel"]').exists()).toBe(false);
 });
 
 it('clears ownership, Arm and staffed Stop successes when a newer Stop is pending', async () => {
@@ -226,7 +246,6 @@ it('clears ownership, Arm and staffed Stop successes when a newer Stop is pendin
   await agv.refreshPorts();
   await flushPromises();
   await app.get('[data-ui="agv.stop.staff"]').trigger('click');
-  await app.get('[data-ui="agv.stop.staff.confirm"]').trigger('click');
   await flushPromises();
   expect(app.text()).toContain('Staff confirmed the last Stop.');
 
@@ -244,6 +263,8 @@ it('explains a confirmed Stop latch only after recovery is clear', async () => {
   const agv = await open(() => ({ executor_link: true, executor_reachable: true,
     executor_health: { wired_link_managed: true }, executor_stop: { confirmed: true },
     recovery_required: checking }), 'off');
+  expect(app.text()).not.toContain("Pause AGV");
+  expect(app.get(".p-message-info").text()).toContain("Stop cleared.");
   expect(app.get('[aria-label="AGV controls"]').text()).toContain('Stop cleared. Arm to continue.');
   checking = true;
   await agv.refreshPorts();
@@ -322,14 +343,14 @@ it('confirms Call and Resume for the saved paused target', async () => {
     attestation: { station: 3, id: expect.any(String), confirmed_at: expect.any(Number) } })]);
 });
 
-it('keeps the dev bypass visible beside Stop before travel, during recovery and after a restart', async () => {
-  const ipc = { executor_link: true, executor_reachable: true, executor_boot: 'first', dev_pose_bypass_age_s: 0 };
+it('keeps the Dev mode visible beside Stop before travel, during recovery and after a restart', async () => {
+  const ipc = { executor_link: true, executor_reachable: true, executor_boot: 'first', ipc_status_age_s: 0 };
   const agv = await open(() => ipc, 'off');
-  const banner = () => app.get('#dev-pose-bypass');
-  expect(banner().text()).toBe('Dev bypass unknown');
-  ipc.dev_pose_bypass = { enabled: true, revision: 1, reason: 'development' };
+  const banner = () => app.get('#dev-mode');
+  expect(banner().text()).toBe('Dev mode unknown');
+  ipc.dev_mode = true;
   await agv.refreshPorts();
-  const warning = 'Dev bypass ON. The IPC skips travel pose checks. Homing also skips the UR10e program check.';
+  const warning = 'Dev mode ON';
   expect(banner().text()).toBe(warning);
   expect(banner().find('button').exists()).toBe(false);
   Object.assign(ipc, { position_lost: true, stop_unconfirmed: true });
@@ -340,81 +361,81 @@ it('keeps the dev bypass visible beside Stop before travel, during recovery and 
   Object.assign(ipc, { position_lost: false, stop_unconfirmed: false, executor_job: { type: 'station_visit' } });
   await agv.refreshPorts();
   expect(banner().text()).toBe(warning);
-  Object.assign(ipc, { executor_boot: 'next', dev_pose_bypass: { enabled: false, revision: 0, reason: 'startup' } });
+  Object.assign(ipc, { executor_boot: 'next', dev_mode: false });
   await agv.refreshPorts();
-  expect(banner().text()).toBe('Dev bypass OFF');
+  expect(banner().text()).toBe('Dev mode OFF');
   ipc.executor_reachable = false;
   await agv.refreshPorts();
-  expect(banner().text()).toBe('Dev bypass unknown');
+  expect(banner().text()).toBe('Dev mode unknown');
   expect(fetch.mock.calls.every(([path, options]) => !options.body && !path.includes('bypass'))).toBe(true);
 });
 
-it.each([false, true])('keeps the dev bypass unknown after a poll fails with enabled=%s', async enabled => {
+it.each([false, true])('keeps the Dev mode unknown after a poll fails with enabled=%s', async enabled => {
   vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
-  const ipc = { executor_link: true, executor_reachable: true, dev_pose_bypass_age_s: 0,
-    dev_pose_bypass: { enabled, revision: 1, reason: 'development' } };
+  const ipc = { executor_link: true, executor_reachable: true, ipc_status_age_s: 0,
+    dev_mode: enabled };
   let deliverPorts;
   await open((body, path) => path === '/api/agv?ports=1' ? new Promise(resolve => {
     deliverPorts = () => resolve(ipc);
   }) : ipc, 'off');
-  const banner = () => app.get('#dev-pose-bypass').text();
+  const banner = () => app.get('#dev-mode').text();
   await vi.advanceTimersByTimeAsync(1000);
-  expect(banner()).toContain(enabled ? 'Dev bypass ON' : 'Dev bypass OFF');
+  expect(banner()).toContain(enabled ? 'Dev mode ON' : 'Dev mode OFF');
 
   vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 503,
     json: async () => ({ error: 'Status unavailable' }) });
   await vi.advanceTimersByTimeAsync(200);
-  expect(banner()).toBe('Dev bypass unknown');
+  expect(banner()).toBe('Dev mode unknown');
 
   deliverPorts();
   await flushPromises();
-  expect(banner()).toBe('Dev bypass unknown');
+  expect(banner()).toBe('Dev mode unknown');
 
-  ipc.dev_pose_bypass = { enabled: !enabled, revision: 2, reason: 'development' };
+  ipc.dev_mode = !enabled;
   await vi.advanceTimersByTimeAsync(600);
-  expect(banner()).toContain(enabled ? 'Dev bypass OFF' : 'Dev bypass ON');
+  expect(banner()).toContain(enabled ? 'Dev mode OFF' : 'Dev mode ON');
 });
 
-it.each([false, true])('keeps bypass unknown after delayed Stop and stale poll replies with enabled=%s', async enabled => {
+it.each([false, true])('keeps Dev mode unknown after delayed Stop and stale poll replies with enabled=%s', async enabled => {
   vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
-  const ipc = { executor_link: true, executor_reachable: true, dev_pose_bypass_age_s: 0,
-    dev_pose_bypass: { enabled, revision: 1, reason: 'development' } };
+  const ipc = { executor_link: true, executor_reachable: true, ipc_status_age_s: 0,
+    dev_mode: enabled };
   let releaseStop, sequence = 10;
   const agv = await open((body) => {
     const snapshot = { ...ipc, sequence: sequence++ };
     if (body?.command === 'stop') return new Promise(resolve => { releaseStop = () => resolve(snapshot); });
     return snapshot;
   }, 'off');
-  const banner = () => app.get('#dev-pose-bypass').text();
+  const banner = () => app.get('#dev-mode').text();
   await vi.advanceTimersByTimeAsync(1000);
-  expect(banner()).toContain(enabled ? 'Dev bypass ON' : 'Dev bypass OFF');
+  expect(banner()).toContain(enabled ? 'Dev mode ON' : 'Dev mode OFF');
   const stop = agv.send('stop');
   await flushPromises();
   await vi.advanceTimersByTimeAsync(600);
   vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 503,
     json: async () => ({ error: 'Status unavailable' }) });
   await vi.advanceTimersByTimeAsync(600);
-  expect(banner()).toBe('Dev bypass unknown');
+  expect(banner()).toBe('Dev mode unknown');
   releaseStop();
   await stop;
   await flushPromises();
-  expect(banner()).toBe('Dev bypass unknown');
+  expect(banner()).toBe('Dev mode unknown');
   const nextSequence = sequence;
   sequence = 1;
   await vi.advanceTimersByTimeAsync(600);
-  expect(banner()).toBe('Dev bypass unknown');
+  expect(banner()).toBe('Dev mode unknown');
   sequence = nextSequence;
   await vi.advanceTimersByTimeAsync(600);
-  expect(banner()).toContain(enabled ? 'Dev bypass ON' : 'Dev bypass OFF');
+  expect(banner()).toContain(enabled ? 'Dev mode ON' : 'Dev mode OFF');
 });
 
-it('counts IPC cache age and elapsed browser time when the dev bypass status expires', async () => {
+it('counts IPC cache age and elapsed browser time when the Dev mode status expires', async () => {
   vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
-  await open(() => ({ executor_link: true, executor_reachable: true, dev_pose_bypass_age_s: 2.9,
-    dev_pose_bypass: { enabled: false, revision: 2, reason: 'development' } }), 'off');
-  expect(app.get('#dev-pose-bypass').text()).toBe('Dev bypass OFF');
+  await open(() => ({ executor_link: true, executor_reachable: true, ipc_status_age_s: 2.9,
+    dev_mode: false }), 'off');
+  expect(app.get('#dev-mode').text()).toBe('Dev mode OFF');
   await vi.advanceTimersByTimeAsync(200);
-  expect(app.get('#dev-pose-bypass').text()).toBe('Dev bypass unknown');
+  expect(app.get('#dev-mode').text()).toBe('Dev mode unknown');
 });
 
 it('shows AGV Stop recovery, manual move and position loss', async () => {
@@ -465,7 +486,7 @@ it('keeps the AGV readouts and ownership visible as tabs switch and persists the
 it('shows the switch and status as armed on an executor without job ownership', async () => {
   await open(() => ({ executor_link: true, armed: true }));
   const card = app.get('[data-ui="agv.owner.panel"]');
-  expect(card.get('p').text()).toBe('Owner None · Armed');
+  expect(card.get('p').text()).toBe('Controlled by None · Armed');
   expect(card.get('input[role="switch"]').element.checked).toBe(true);
 });
 
@@ -677,6 +698,20 @@ it('keeps Armed off until the service confirms the change', async () => {
   expect(armed.checked).toBe(false);
 });
 
+it('shows the server message about lease when the IPC refuses Arm', async () => {
+  const refusal = {
+    error: 'The executor control lease is unavailable.', code: 'lease_unavailable',
+    message: 'The IPC cannot give you a lease.',
+    hint: 'Refresh the AGV page. If the executor stays unavailable, check the log.',
+  };
+  const agv = await open(body => body?.action === 'arm' ? refusal : {});
+  const armed = app.get('#agv-armed').element;
+  armed.click();
+  await flushPromises();
+  expect(agv.feedback('armed').text).toBe(`Arm refused. ${refusal.message} ${refusal.hint}`);
+  expect(armed.checked).toBe(false);
+});
+
 it('keeps unconfirmed motion distinct from a stopped report', async () => {
   await open(() => ({ status: { ...status, actual_speed_m_h: 250 } }));
   expect(app.get('#agv-motion').text()).toBe('Running');
@@ -819,6 +854,17 @@ it('shows a spinner beside a pending connection control without disabling urgent
   expect(app.get('#agv-query_status-outcome').text()).toBe('Sending…');
   expect(app.get('#agv-query_status-outcome [role="progressbar"]').exists()).toBe(true);
   expect(agv.commandReason('stop')).toBe('');
+});
+
+it('starts a new test session in one click in Dev mode', async () => {
+  const agv = await open(() => ({ dev_mode: true, executor_link: true, executor_reachable: true, ipc_status_age_s: 0 }));
+  await app.get('#agv-mark-text').setValue('Parked');
+  await app.get('#agv-mark').trigger('submit');
+  expect(agv.journal.events).toHaveLength(1);
+  await app.get('#agv-new-session').trigger('click');
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  expect(agv.journal.events).toHaveLength(0);
+  expect(app.get('#agv-record-note').text()).toContain('New test session started.');
 });
 
 it('presents the checklist and record with expandable controls and asks before clearing observations', async () => {
@@ -1003,7 +1049,7 @@ it.each([
   ['at the hard floor with override', false, false, false, .1, 'home', 5, 20, 60],
   ['missing battery feedback', false, false, false, .1, '', null],
   ['out-of-range battery feedback', false, false, false, .1, '', 101],
-  ...[null, undefined, -1, '0', NaN, -Infinity, Infinity, 3, 60].flatMap(age => [
+  ...[null, undefined, -1, '0', NaN, -Infinity, Infinity, 10, 60].flatMap(age => [
     [`not homed at report age ${age}`, false, false, false, age, ''],
     [`AGV Stop at report age ${age}`, false, true, false, age, ''],
     [`IPC Pause at report age ${age}`, false, false, true, age, ''],
@@ -1103,19 +1149,13 @@ it('shows a pending executor Stop on status polls before any button response', a
   expect(agv.armReason).toContain('Stop unconfirmed');
 });
 
-it('shows a recovered station visit outcome and requires acknowledgement before another visit', async () => {
-  let visit = { id: 'persisted', station: 2, result: { state: 'succeeded', outcome: 'succeeded' } };
-  const requests = [];
-  const agv = await open(body => {
-    if (body) requests.push(body);
-    if (body?.action === 'acknowledge_station') visit = null;
-    return { executor_link: true, manual_visit: visit };
-  });
+it('waits for IPC evidence without an acknowledgement button', async () => {
+  const visit = { id: 'persisted', station: 2, result: { state: 'done', outcome: 'succeeded' } };
+  const agv = await open(() => ({ executor_link: true, manual_visit: visit }));
   expect(app.text()).toContain('Station 2 visit succeeded');
   expect(agv.commandReason('call_station', 3)).toContain('previous station visit');
-  await app.get('#agv-acknowledge-station').trigger('click');
-  await flushPromises();
-  expect(requests.at(-1)).toMatchObject({ action: 'acknowledge_station', job_id: 'persisted' });
+  expect(app.find('#agv-acknowledge-station').exists()).toBe(false);
+  expect(app.text()).not.toContain('Acknowledge result');
 });
 
 it('hides the previous visit as soon as a new call starts and displays the active job', async () => {
@@ -1135,7 +1175,7 @@ it('hides the previous visit as soon as a new call starts and displays the activ
     });
   });
   await app.get('[data-ui="agv.tabs.stations"]').trigger('click');
-  expect(app.text()).toContain('Last acknowledged station visit previous-visit');
+  expect(app.text()).toContain('Last successful station visit previous-visit');
   const started = agv.send('call_station', 'station-2', 2);
   await flushPromises();
   expect(accepted).toBeTypeOf('function');
@@ -1153,7 +1193,7 @@ it('hides the previous visit as soon as a new call starts and displays the activ
 });
 
 it('shows the named technician fence and suppresses operator repair of damaged files', async () => {
-  const message = 'IPC evidence is missing in .jobs/missing-visit.json. Please call a technician.';
+  const message = 'IPC evidence is missing in .jobs/missing-visit.json. Check the saved records.';
   await open(() => ({ executor_link: true, recovery_ids: ['missing-visit'], recovery_required: true,
     evidence_faults: { '.jobs/missing-visit.json': message }, motion_block: message }));
   expect(app.find('[role="alert"]').exists()).toBe(true);
@@ -1162,15 +1202,17 @@ it('shows the named technician fence and suppresses operator repair of damaged f
 });
 
 it.each([
+  [true, 'station 2', "It's at station 2", true],
+  [true, 'station 2', "It's at station 2", false],
   [true, 'station 2', "It's at station 2"],
   [false, 'between stations 2 and 8', "It's between station 2 and station 8"],
-])('confirms the observed location and sends the exact accepted value (arrived %s)', async (arrived, location, label) => {
+])('confirms the observed location and sends the exact accepted value (arrived %s)', async (arrived, location, label, dev_mode) => {
   const requests = [];
   let checking = true;
   await open(body => {
     if (body) requests.push(body);
     if (body?.action === 'operator_check') checking = false;
-    return { executor_link: true, executor_boot: 'boot-1', executor_session: 'session-1', review_cursor: 'cursor-7',
+    return { dev_mode, executor_link: true, executor_boot: 'boot-1', executor_session: 'session-1', review_cursor: 'cursor-7',
       status: { ...status, max_stations: 8, current_station: 2, target_station: 8, station_arrival: arrived, paused: true },
       manual_visit: checking ? { id: 'visit-1', station: 8, result: { outcome: 'unknown' } } : null,
       operator_check: checking ? { reason: 'Reply lost', location, job_id: 'visit-1', basket: null, manual: true } : null };
@@ -1179,10 +1221,8 @@ it.each([
   expect(app.findAll('[data-ui="agv.check.location"]')).toHaveLength(1);
   expect(app.get('[data-ui="agv.check.location"]').text()).toContain(label);
   await app.get('[data-ui="agv.check.location"]').trigger('click');
+  if (dev_mode !== undefined) return expect(requests.at(-1)).toMatchObject({ action: "operator_check", choice: "abort", location, confirmed: true });
   await app.get('[data-ui="agv.check.back"]').trigger('click');
-  expect(requests).toHaveLength(0);
-  await app.get('[data-ui="agv.check.unsure"]').trigger('click');
-  expect(app.text()).toContain('ask a technician');
   expect(requests).toHaveLength(0);
   await app.get('[data-ui="agv.check.location"]').trigger('click');
   await app.get('[data-ui="agv.check.abort"]').trigger('click');
@@ -1478,7 +1518,7 @@ it.each([
     await vi.advanceTimersByTimeAsync(2200);
   }
   expect(panel.attributes('data-armed')).toBe('false');
-  expect(panel.text()).toContain('Disarmed');
+  expect(panel.text()).toContain(['feedback', 'read-only native Arm'].includes(name) ? 'Arm state unknown' : 'Disarmed');
   expect(panel.text()).not.toContain('confirmation valid until');
   if (extra.module_attestation) expect(panel.text()).toContain('confirmation expired');
 });
@@ -1583,6 +1623,12 @@ it('reviews wired speed while disarmed and shows the verified setting', async ()
   expect(app.text()).toContain('Read-back verified · 1000 m/h');
 });
 
+it('shows the lease requirement before takeback', async () => {
+  await open(() => ({ executor_link: true, job_gateway: true, owner: 'inspection', module_lease_id: null,
+    module_arm_enrolled: true, executor_health: { take_back_control: true } }));
+  expect(app.text()).toContain('Wait for a new report that shows the AGV has stopped. The module must have a valid lease.');
+});
+
 it('requires confirmation naming the reviewed module before taking control back', async () => {
   const requests = [];
   let owner = 'inspection';
@@ -1595,6 +1641,7 @@ it('requires confirmation naming the reviewed module before taking control back'
   });
   await app.get('#agv-take-back-control').trigger('click');
   expect(app.get('#take-back-control-heading').text()).toContain('inspection');
+  expect(app.text()).toContain('This ends the lease for the module and disarms the AGV.');
   expect(requests).toEqual([]);
   await app.get('#take-back-operator').setValue('Test operator');
   await app.get('#agv-take-back-confirm').trigger('click');
@@ -1663,7 +1710,7 @@ it('keeps the staffed observation as history when a technician fault arrives', a
       stop_proof: 'staffed', operator: 'Dev console' };
     return { executor_link: true, executor_reachable: true, executor_boot: 'ipc-boot',
       executor_session: 'page-session', stop_unconfirmed: !receipt.confirmed, executor_stop: receipt,
-      evidence_faults: fault ? { journal: 'Damaged evidence. Call a technician.' } : {} };
+      evidence_faults: fault ? { journal: 'Damaged evidence. Check the saved records.' } : {} };
   }, 'off');
   await agv.post({ action: 'staff_stop', stop_id: 'reviewed', stop_generation: 7,
     ticket_generation: 7, confirmed: true }, 'staff-stop');
@@ -1673,7 +1720,7 @@ it('keeps the staffed observation as history when a technician fault arrives', a
   await flushPromises();
   expect(agv.feedback('staff-stop')).toBeNull();
   expect(app.text()).toContain('Staff confirmed the last Stop.');
-  expect(app.text()).toContain('Damaged evidence. Call a technician.');
+  expect(app.text()).toContain('Damaged evidence. Check the saved records.');
 });
 
 it.each([
@@ -1716,9 +1763,10 @@ it('preserves fresh native Arm on a failed ports request while blocking operator
 });
 
 it('disables the switch for fresh read-only native Arm without a lease', async () => {
-  await open(() => ({ executor_link: true, executor_reachable: true, executor_control_compatible: false,
+  const agv = await open(() => ({ executor_link: true, executor_reachable: true, executor_control_compatible: false,
     executor_health: { protocol: 2 }, read_only_native_arm: true, armed: true,
     lease_remaining_s: 0, arm_confirmation_remaining_s: 0 }), 'off');
+  expect(agv.armReason).toBe('The IPC cannot give you a lease.');
   const control = app.get('[data-ui="agv.owner.panel"] input[role="switch"]');
   expect(control.element.checked).toBe(true);
   expect(control.element.disabled).toBe(true);
@@ -1761,4 +1809,705 @@ it('discards old station data when a restarted console reuses the connection num
   expect(agv.variable('current_station')).toBeNull();
   await vi.advanceTimersByTimeAsync(400);
   expect(agv.variable('current_station')).toBe(1);
+});
+
+it('confirms the AGV and the robot Stop of the current ticket and session with one press', async () => {
+  let ticket = 'first', session = 'session-a';
+  const calls = [];
+  const agv = await open(body => {
+    if (body) calls.push(body);
+    return { executor_link: true, executor_reachable: true, executor_boot: 'ipc-boot',
+      executor_session: session, stop_unconfirmed: true, staff_stop_available: true,
+      staff_stop_ticket: { stop_id: ticket, generation: 7 },
+      executor_stop: { stop_id: ticket, confirmed: false, devices: { robot: { required: true } } },
+      operator_check: { reason: 'Verify physical location.' } };
+  }, 'off');
+  ticket = 'second';
+  session = 'session-b';
+  await agv.refreshPorts();
+  const button = app.get('[data-ui="agv.stop.staff"]');
+  expect(button.text()).toBe('I see that the AGV and the UR10e have stopped · Unblock');
+  await button.trigger('click');
+  await flushPromises();
+  expect(calls).toEqual([expect.objectContaining({ action: 'staff_stop', confirmed: true,
+    robot_observed_stopped: true, stop_id: 'second', executor_session: 'session-b' })]);
+});
+
+it('shows only Dev mode and sends the current stationary home offer once', async () => {
+  const writes = [], offer = { boot: 'first', stop_generation: 7 };
+  const ipc = { ...currentIPC, dev_mode: true, position_lost: true, dev_pose_bypass: { enabled: true },
+    homing: { step: 'search', title: 'Position lost', instruction: 'Clear the track.', dev_home: { offer } } };
+  const agv = await open((body, path) => {
+    if (body) { writes.push([path, body]); return { approved: true }; }
+    return ipc;
+  }, 'off');
+  expect(app.find('#dev-pose-bypass').exists()).toBe(false);
+  expect(app.find('#switch-dev-bypass').exists()).toBe(false);
+  const button = () => app.find('[data-ui="agv.recovery.home"]');
+  expect(button().text()).toContain('AGV is at station 1');
+  await button().trigger('click');
+  await flushPromises();
+  expect(writes).toEqual([['/api/dev-pose-bypass', { dev_home: offer }]]);
+  ipc.homing.dev_home = { reason: 'Wait for two reports.' };
+  await agv.refreshPorts();
+  expect(button().exists()).toBe(false);
+  expect(app.text()).toContain('Wait for two reports.');
+  expect(app.text()).toContain('Clear the track.');
+  ipc.homing.dev_home = { offer };
+  ipc.dev_mode = false;
+  await agv.refreshPorts();
+  expect(button().exists()).toBe(false);
+  ipc.dev_mode = true;
+  ipc.ipc_status_age_s = 3;
+  await agv.refreshPorts();
+  expect(button().exists()).toBe(false);
+});
+
+it.each([[null, ['claim_owner', 'arm']], ['calibration', ['claim_owner', 'arm']], ['dev-console-robot', ['claim_owner', 'arm']], ['agv-page', ['arm']]])(
+  'selects the AGV page and arms with one press from owner %s', async (first, actions) => {
+  let owner = first;
+  const calls = [];
+  await open(body => {
+    if (body) calls.push(body);
+    if (body?.action === 'claim_owner') owner = body.owner;
+    return { executor_link: true, executor_reachable: true, dev_mode: true, ipc_status_age_s: 0, job_gateway: true, loop_available: true,
+      module_arm_enrolled: true, owner, module_lease_id: 'lease', executor_health: { take_back_control: true } };
+  });
+  await app.get('[data-ui="agv.movement.arm"]').trigger('click');
+  await vi.waitFor(() => expect(calls.map(({ action }) => action)).toEqual(actions));
+  expect(calls.at(-1).module_attestation).toBeUndefined();
+  expect(calls.at(-1).executor_owner).toBe('agv-page');
+});
+
+it('distinguishes the auto-confirm setting from the current Stop', async () => {
+  await open(() => ({ executor_link: true, executor_reachable: true, stop_auto_confirm: true,
+    last_auto_confirm: { generation: 5, cause: 'travel_gate' }, stop_unconfirmed: true }));
+  const details = app.get('#agv-status-details');
+  expect(details.element.style.display).toBe('none');
+  await app.get('[data-ui="safety.status.toggle"]').trigger('click');
+  expect(details.element.style.display).toBe('');
+  expect(details.text()).toContain('Stop auto-confirm · ON');
+  expect(app.find('[title*="5 · travel_gate"]').exists()).toBe(true);
+  expect(app.text()).toContain('Stop unconfirmed');
+});
+
+const currentIPC = { executor_link: true, executor_reachable: true, executor_control_compatible: true,
+  executor_health: { wired_link_managed: true }, display_pattern: 'ready', stop_latched: false,
+  hand_remote: { ready: true, reason: null }, ipc_status_age_s: 0, feedback_active_limit_s: 3 };
+
+it('shows remote readiness after a disarm independently of station calls and history', async () => {
+  const ipc = { ...currentIPC, executor_stop_history: { confirmed: true } };
+  const agv = await open(() => ipc, 'off');
+  expect(app.text()).toContain('Hand remote: ready');
+  expect(app.text()).toContain('Station calls blocked.');
+  expect(app.text()).not.toMatch(/Station visit status|Arm to continue/);
+  for (const changes of [{ status_age_s: 3 }, { executor_reachable: false }, { hand_remote: null },
+    { executor_control_compatible: false }, { hand_remote: { ready: true } }, { hand_remote: { ready: 'true' } }, { stop_unconfirmed: true }]) {
+    Object.assign(ipc, currentIPC, { status_age_s: 0 }, changes);
+    await agv.refreshPorts();
+    expect(app.text()).toContain('Hand remote blocked:');
+    expect(app.text()).not.toContain('Hand remote: ready');
+  }
+});
+
+it('gives an unconfirmed UR10e Stop priority over both Pause messages', async () => {
+  const instruction = 'Restart the AGV.';
+  await open(() => ({ ...currentIPC, position_lost: true, stop_latched: true,
+    executor_stop: { confirmed: false, trigger: { client: 'ur10e-rtde' } },
+    status: { ...status, paused: true }, hand_remote: { ready: false, reason: instruction },
+    homing: { step: 'paused', title: 'AGV paused', instruction } }), 'off');
+  const recovery = app.get('[data-ui="agv.recovery"]');
+  expect(recovery.text()).not.toContain(instruction);
+  expect(recovery.get('strong').text()).toBe('Hand remote blocked: Stay clear.');
+});
+
+it('hides restart steps during motion with position lost and Stop unconfirmed', async () => {
+  const instruction = 'Select Power off.';
+  await open(() => ({ ...currentIPC, position_lost: true, stop_latched: true, executor_stop: { confirmed: false },
+    status: { ...status, paused: true, stopped: false, actual_speed_m_h: 10 },
+    hand_remote: { ready: false, reason: instruction },
+    homing: { step: 'paused', title: 'Position lost', instruction, steps: ['Restart if necessary'] } }), 'off');
+  const recovery = app.get('[data-ui="agv.recovery"]');
+  expect(recovery.text()).not.toMatch(/Power off|Restart/);
+  expect(recovery.get('strong').text()).toBe('Hand remote blocked: Stay clear.');
+});
+
+it('shows the separate robot confirmation reason for an unconfirmed Stop at a known position', async () => {
+  const reason = 'The robot Stop needs separate confirmation.';
+  await open(() => ({ ...currentIPC, stop_latched: true, executor_stop: { confirmed: false }, panel: { reason },
+    hand_remote: { ready: false, reason: 'Wait for stopped AGV feedback.' } }), 'off');
+  const recovery = app.get('[data-ui="agv.recovery"]');
+  expect(recovery.text()).toContain(reason);
+  expect(recovery.get('strong').text()).toBe('Hand remote blocked: Stay clear.');
+});
+
+it('shows lease expiry when the IPC Resume offer expires between stations', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
+  await open(() => ({ ...currentIPC, sequence: 1, armed: true, panel: { action: 'resume' }, lease_remaining_s: .2,
+    status: { ...status, paused: true, station_arrival: false, current_station: 2, target_station: 3, battery_percent: 80 },
+    hand_remote: { ready: false, reason: 'Pause active.' } }), 'off');
+  const recovery = app.get('[data-ui="agv.recovery"]');
+  expect(recovery.text()).toContain('Hold Resume to continue.');
+  await vi.advanceTimersByTimeAsync(200);
+  expect(recovery.text()).toContain('Lease expired.');
+  expect(recovery.text()).not.toContain('Hold Resume');
+});
+
+it('shows the IPC reason for Pause between stations', async () => {
+  await open(() => ({ ...currentIPC, armed: true, panel: { reason: 'Travel window closed.' },
+    status: { ...status, paused: true, station_arrival: false, current_station: 2, target_station: 3, battery_percent: 80 },
+    hand_remote: { ready: false, reason: 'Pause active.' } }), 'off');
+  const recovery = app.get('[data-ui="agv.recovery"]');
+  expect(recovery.text()).toContain('The AGV waits on the way to station 3.');
+  expect(recovery.text()).toContain('Travel window closed.');
+});
+
+it('shows IPC Pause recovery after confirmation and gives hazards priority', async () => {
+  const ipc = { ...currentIPC, position_lost: true, stop_latched: true, executor_stop: { confirmed: true },
+    status: { ...status, paused: true }, operator_check: { reason: 'Check location' },
+    hand_remote: { ready: false, reason: 'Pause active.' },
+    homing: { step: 'paused', title: 'AGV paused', instruction: 'Step 1 of 2. Check the IPC.',
+      steps: ['Restart if necessary', 'Check the line'], step_number: 1 } };
+  const agv = await open(() => ipc, 'off');
+  expect(app.text()).toContain('Hand remote blocked: Pause active.');
+  expect(app.text()).toContain(ipc.homing.title);
+  expect(app.text()).toContain(ipc.homing.instruction);
+  expect(app.get('[aria-current="step"]').text()).toBe(ipc.homing.steps[0]);
+  expect(app.text()).toContain(ipc.homing.steps[1]);
+  expect(app.text()).not.toMatch(/Walk over|somewhere else|Confirm re-home|Arm to continue/);
+  ipc.executor_stop = { confirmed: false, trigger: { client: 'ur10e-rtde' } };
+  await agv.refreshPorts();
+  expect(app.text()).toContain('UR10e Stop');
+  expect(app.text()).not.toContain(ipc.homing.instruction);
+  ipc.executor_stop = { confirmed: true };
+  ipc.status_age_s = 3;
+  await agv.refreshPorts();
+  expect(app.text()).toContain('Raise your hand to tell the spotter to stop.');
+  expect(app.text()).not.toContain(ipc.homing.instruction);
+});
+
+it('keeps a retained receipt separate from IPC search and confirms home only at the IPC', async () => {
+  const ipc = { ...currentIPC, position_lost: true, stop_latched: true, stop_unconfirmed: true,
+    executor_stop: { confirmed: true }, operator_check: { location: 'station 1' },
+    homing: { step: 'search', title: 'Position lost', instruction: 'Clear the track.' } };
+  const agv = await open(() => ipc, 'off');
+  expect(app.text()).toContain('Stop unconfirmed.');
+  expect(app.text()).toContain('Hand remote: ready');
+  expect(agv.armReason).not.toContain('complete the staffed Stop');
+  ipc.homing = { step: 'confirm_home', title: 'Confirm station 1', instruction: 'Check the double strip.' };
+  await agv.refreshPorts();
+  expect(app.text()).toContain('Confirm station 1 on the IPC.');
+  expect(app.text()).not.toContain('Hand remote: ready');
+  expect(app.find('[data-ui="agv.check.location"]').exists()).toBe(false);
+});
+
+it('ends the open visit with one press before homing in Dev mode', async () => {
+  const calls = [];
+  await open(body => {
+    if (body) calls.push(body);
+    return { ...currentIPC, dev_mode: true, position_lost: true, executor_session: 'session',
+      operator_check: { job_id: 'visit', manual: true, location: 'station 1' },
+      status: { ...status, station_arrival: true, current_station: 1 },
+      homing: { step: 'review_job', title: 'Abort interrupted job', instruction: 'Check the job.' } };
+  }, 'off');
+  const press = app.get('[data-ui="agv.check.location"]');
+  expect(press.text()).toBe("It's at station 1 · Unblock");
+  await press.trigger('click');
+  expect(calls).toEqual([expect.objectContaining({ action: 'operator_check', choice: 'abort', location: 'station 1', confirmed: true })]);
+});
+
+it('retains a manual job review before homing', async () => {
+  await open(() => ({ ...currentIPC, position_lost: true, executor_session: 'session',
+    operator_check: { job_id: 'visit', manual: true, location: 'station 2' },
+    status: { ...status, station_arrival: true, current_station: 2 },
+    homing: { step: 'review_job', title: 'Abort interrupted job', instruction: 'Check the job.' } }), 'off');
+  await app.get('[data-ui="agv.check.location"]').trigger('click');
+  expect(app.get('[data-ui="agv.check.abort"]').text()).not.toContain('Confirm re-home');
+});
+
+it.each([
+  [{ display_pattern: 'obstacle', status: { ...status, laser_blocked: true } }, 'Stay clear. The AGV can move.'],
+  [{ display_pattern: 'armed', armed: true }, 'Armed'],
+  [{ status: { ...status, paused: true }, armed: true, panel: { action: 'resume' }, lease_remaining_s: 5 }, 'Hold Resume to continue.'],
+  [{ stop_latched: true, executor_stop: { confirmed: true }, status: { ...status, battery_percent: 3 } }, 'Charge the AGV.'],
+  [{ evidence_faults: { storage: 'Storage error' } }, 'Check the saved records.'],
+  [{ recovery_required: true }, 'Look at the AGV, the arm and the item. Then press Unblock.'],
+])('shows the IPC recovery instruction for %j', async (change, instruction) => {
+  await open(() => ({ ...currentIPC, ...change }), 'off');
+  expect(app.text()).toContain(instruction);
+});
+
+it('expires the IPC sample even when the last report was fresh', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
+  await open(() => ({ ...currentIPC, ipc_status_age_s: 2.9 }), 'off');
+  expect(app.text()).toContain('Hand remote: ready');
+  await vi.advanceTimersByTimeAsync(200);
+  expect(app.text()).toContain('Hand remote blocked:');
+});
+
+it('shows the current staffed Stop review alone during managed recovery', async () => {
+  await open(() => ({ ...currentIPC, executor_session: 'session', stop_latched: true,
+    executor_stop: { confirmed: false, stop_id: 'ticket' }, stop_unconfirmed: true,
+    staff_stop_available: true, staff_stop_ticket: { generation: 7, stop_id: 'ticket' },
+    position_lost: true, operator_check: { reason: 'Check location.' },
+    homing: { step: 'wait_stop', title: 'Stop', instruction: 'Wait for confirmation.' } }), 'off');
+  expect(app.get('[data-ui="agv.stop.staff"]').isVisible()).toBe(true);
+  expect(app.text()).not.toMatch(/Walk over|somewhere else|Hand remote: ready/);
+});
+
+it('shows Dev mode and the PLC reading only with fresh status', async () => {
+  const ipc = { executor_link: true, executor_reachable: true, executor_boot: 'first',
+    ipc_status_age_s: 0,
+    dev_mode: true, plc_reading: 'EquipmentOn = true' };
+  const agv = await open(() => ipc, 'off');
+  await agv.refreshPorts();
+  expect(app.get('#dev-mode').text()).toContain('Dev mode ON');
+  expect(app.text()).toContain('EquipmentOn = true');
+  ipc.executor_reachable = false;
+  await agv.refreshPorts();
+  expect(app.get('#dev-mode').text()).toContain('unknown');
+  expect(app.text()).not.toContain('EquipmentOn = true');
+});
+
+it.each([[true,true],[true,false],[false,false]])('reviews mismatch in mode %s with mismatch %s', async (dev_mode,mismatch) => {
+  const requests = [];
+  await open(body => {
+    if (body) requests.push(body);
+    return { armed: true, executor_link: true, dev_mode, executor_reachable: true, ipc_status_age_s: 0,
+      dev_review: mismatch ? { nonce: 'current', joints: [1,2,3,4,5,6] } : null,
+      executor_health: { manual_travel_until: Date.now() / 1000 + 3600, manual_travel_min_battery: 20 },
+      status: { ...status, max_stations: 1, battery_percent: 80 } };
+  });
+  await app.get('#agv-station-2').trigger('click');
+  await flushPromises();
+  if (mismatch) {
+    expect(requests).toHaveLength(0);
+    expect(app.get('[data-ui="agv.call.attestation"]').text()).toContain('1, 2, 3, 4, 5, 6');
+    expect(app.get('[data-ui="agv.call.confirm"]').text()).toContain('Move anyway');
+    expect(app.get('[data-ui="agv.stop"]').element.disabled).toBe(false);
+  } else expect(requests.at(-1)).toMatchObject({command: 'call_station', value: 2});
+});
+
+it.each(['reset_ack', 'take_back_control', 'wired_speed', 'low_battery_override'].flatMap(a => a === 'reset_ack' ? [[a,true]] : [[a,true],[a,false]]))('uses %s once in Dev %s', async (action, dev_mode) => {
+  const requests = [];
+  const take = action === 'take_back_control';
+  await open(body => {
+    if (body) requests.push(body);
+    return { dev_mode, ipc_status_age_s: 0, executor_reachable: true, executor_link: true, job_gateway: true,
+      owner: take ? 'inspection' : 'agv-page', module_lease_id: take ? 'reviewed-lease' : null,
+      module_arm_enrolled: true, executor_boot: 'test-boot', executor_session: 'test-session',
+      dev_ack_reset: true, ack_attribution_lost: action === 'reset_ack',
+      low_battery_review_id: 'a'.repeat(64), status: { ...status, battery_percent: action === 'low_battery_override' ? 14 : 80 },
+      executor_health: { manual_travel_min_battery: 20, low_battery_override_s: 900, take_back_control: true, wired_speed_cap_m_h: 1500 } };
+  });
+  if (action === 'wired_speed') await app.get('[data-ui="agv.tabs.speed"]').trigger('click');
+  await app.get({reset_ack: '#agv-reset-ack', take_back_control: '#agv-take-back-control',
+    wired_speed: '#agv-speed-1000', low_battery_override: '[data-ui="agv.lowbattery.enable"]'}[action]).trigger('click');
+  await flushPromises();
+  expect(requests).toEqual([expect.objectContaining({action, confirmed: true})]);
+});
+
+it.each([0, 1, 2])('sends one joint review for target %s and keeps Stop accessible', async station => {
+  const calls = [];
+  const review = {nonce: '12345678', joints: [1.23456789,2,3,4,5,6]};
+  await open((body, path) => {
+    if (body) calls.push([path, body]);
+    if (path === '/api/dev-pose-bypass') return {approved: true};
+    return {armed: true, executor_link: true, dev_mode: true, dev_review: review, executor_reachable: true,
+      executor_health: {manual_resume: true, manual_travel_until: Date.now() / 1000 + 3600, manual_travel_min_battery: 20},
+      status: {...status, max_stations: 1, battery_percent: 80, paused: station === 1,
+        current_station: 1, target_station: 1, station_arrival: true}};
+  });
+  await app.get(['[data-ui="agv.call.remote"]', '[data-ui="agv.call.resume"]', '#agv-station-2'][station]).trigger('click');
+  expect(app.get('[data-ui="agv.call.attestation"]').text()).toContain('1.2346, 2, 3, 4, 5, 6');
+  expect(calls).toHaveLength(0);
+  expect(app.get('[data-ui="agv.stop"]').element.disabled).toBe(false);
+  await app.get('[data-ui="agv.call.confirm"]').trigger('click');
+  await flushPromises();
+  expect(calls[0]).toEqual(['/api/dev-pose-bypass', {...review, station}]);
+  expect(calls).toHaveLength(station ? 2 : 1);
+  if (station) expect(calls[1][1].attestation.id).toBe(review.nonce);
+  if (station === 1) expect(calls[1][1].resume).toBe(true);
+});
+
+it.each([true, false])('shows and copies all IPC holds and confirms one reset in Dev mode %s', async dev_mode => {
+  const items = [
+    { id: 'homing', cause: 'Wrong marker', since: stamp, remedy: 'Check direction', reset: 'Permit a new search.' },
+    { id: 'laser_blocked', path: 'Hard · Laser · Keep clear.', cause: 'Laser blocked', since: stamp, remedy: 'Clear the area', reset: null },
+    { id: 'pause', cause: 'IPC Pause to station 4', since: stamp, remedy: 'Check target', reset: null },
+  ];
+  const events = Array.from({length: 20}, (_, i) => ({id:'journal-' + i}));
+  const calls = [], writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {writeText} });
+  await open((body, path) => {
+    if (body) calls.push([path, body]);
+    if (path === '/api/dev-pose-bypass') return {approved:true};
+    return {executor_link:true, executor_reachable:true, dev_mode, ipc_status_age_s:0, dev_holds:{items,events,nonce:'review'}};
+  });
+  if (!dev_mode) return expect(app.text()).not.toContain('Wrong marker');
+  expect(app.text()).toContain('Hard · Laser · Keep clear.');
+  await app.get('[data-ui="agv.holds.copy"]').trigger('click');
+  expect(app.findAll('[data-ui="agv.holds.reset"]')).toHaveLength(1);
+  expect(app.text()).toContain('Check the Stop receipts and the target station.');
+  expect(app.text()).toContain('Check the laser signal.');
+  for (const item of items) for (const field of ['id','cause','remedy','since']) {
+    expect(app.text()).toContain(item[field]);
+    expect(writeText.mock.calls[0][0]).toContain(item[field]);
+  }
+  for (const event of events) expect(writeText.mock.calls[0][0]).toContain(event.id);
+  await app.get('[data-ui="agv.holds.reset"]').trigger('click');
+  await flushPromises();
+  expect(calls).toEqual([['/api/dev-pose-bypass', {nonce:'review',reset:'homing'}]]);
+});
+
+it('shows why the IPC refused a reset', async () => {
+  await open((body, path) => {
+    if (path === '/api/dev-pose-bypass') throw Object.assign(new Error('Wait for stopped AGV feedback.'), { status: 409 });
+    return {executor_link:true, executor_reachable:true, dev_mode:true, ipc_status_age_s:0,
+      dev_holds:{nonce:'review',items:[{id:'review',reset:'Abort this visit.'}],events:[]}};
+  });
+  await app.get('[data-ui="agv.holds.reset"]').trigger('click');
+  await flushPromises();
+  expect(app.text()).toContain('Reset refused. Wait for stopped AGV feedback.');
+});
+
+it.each(['staff_stop','take_back_control','clear_stop'])('uses the enrolled channel for %s', async id => {
+  const calls = [];
+  await open((body,path) => {
+    if (body) calls.push([path,body]);
+    return {executor_link:true, executor_reachable:true, dev_mode:true, ipc_status_age_s:0, module_lease_id:'lease',
+      staff_stop_ticket:{stop_id:'test', generation:7}, staff_stop_available:true, executor_session:'session',stop_unconfirmed:id==='staff_stop',
+      dev_holds:{nonce:'review',items:[{id,reset:'Confirm this hold.'}],events:[]}};
+  });
+  await app.get('[data-ui="agv.holds.reset"]').trigger('click');
+  if (id === 'staff_stop') await app.get('[data-ui="agv.holds.confirm"]').trigger('click');
+  await flushPromises();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toMatchObject(['/api/agv',{action:id, dev_reset:'review',...(id==='staff_stop'?{robot_observed_stopped:true,stop_id:'test'}:{})}]);
+});
+
+it('includes retained local console holds in Copy details', async () => {
+  const writeText = vi.fn(async () => {});
+  Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{writeText} });
+  await open(() => ({executor_link:true, executor_reachable:true, dev_mode:true, ipc_status_age_s:0,
+    dev_holds:{items:[],events:[],nonce:'review'}, stop_unconfirmed:true, manual_visit:{id:'visit-7',doubt:true},
+    bluetooth_block:'Review settings', operator_check:{reason:'Check storage'}}));
+  await app.get('[data-ui="agv.holds.copy"]').trigger('click');
+  for (const value of ['Stop unconfirmed','visit-7','Review settings','Check storage']) {
+    expect(app.text()).toContain(value);
+    expect(writeText.mock.calls[0][0]).toContain(value);
+  }
+});
+
+it.each([['pause','Release Pause'],['receipts','Mark reviewed']])('confirms %s once', async (id,label) => {
+  const calls = [];
+  await open((body,path) => {
+    if (body) calls.push([path,body]);
+    return {executor_link:true, executor_reachable:true, dev_mode:true, ipc_status_age_s:0,
+      dev_holds:{nonce:'proof',items:[{id,cause:'Pause. Target station 4.',reset:id === 'pause' ? 'The arm is outside the saved travel pose.' : 'Check the target.'}],events:[]}};
+  });
+  const button = app.get('[data-ui="agv.holds.reset"]');
+  expect(button.text()).toContain(label);
+  await button.trigger('click');
+  if (id === 'pause') { // Release Pause can move the AGV. It keeps its review.
+    expect(app.get('[role="dialog"]').text()).toContain('The arm is outside the saved travel pose.');
+    expect(app.get('[data-ui="agv.holds.confirm"]').text()).toContain('Move to station 4');
+    expect(calls).toHaveLength(0);
+    await app.get('[data-ui="agv.holds.confirm"]').trigger('click');
+  }
+  await flushPromises();
+  expect(calls).toEqual([['/api/dev-pose-bypass',{reset:id,nonce:'proof'}]]);
+});
+
+it('withdraws Release Pause when a console Stop lacks confirmation', async () => {
+  const ipc = {executor_link:true, executor_reachable:true, dev_mode:true, ipc_status_age_s:0,
+    dev_holds:{nonce:'proof',items:[{id:'pause',reset:'Check the target.'}],events:[]}};
+  const agv = await open(() => ipc);
+  await app.get('[data-ui="agv.holds.reset"]').trigger('click');
+  expect(app.find('[data-ui="agv.holds.confirm"]').exists()).toBe(true);
+  ipc.stop_unconfirmed = true;
+  await agv.refreshPorts();
+  expect(app.find('[data-ui="agv.holds.confirm"]').exists()).toBe(false);
+  expect(app.find('[data-ui="agv.holds.reset"]').exists()).toBe(false);
+});
+
+it.each([true,false])('opens Stations from the Overview hold count in Dev %s', async dev_mode => {
+  await open(() => ({executor_link:true, executor_reachable:true, dev_mode, stop_unconfirmed:true,
+    dev_holds:{items:[{id:'laser_blocked',cause:'Laser blocked'}],events:[]}}));
+  const link = app.get('[data-ui="agv.holds.open"]');
+  expect(link.text()).toContain(dev_mode ? '2' : '1');
+  await link.trigger('click');
+  expect(app.get('[data-ui="agv.tabs.stations"]').attributes('aria-selected')).toBe('true');
+  expect(app.text()).toContain('Check the Stop receipt.');
+  expect(app.text()).toContain('Soft · Unconfirmed Stop');
+});
+
+it.each([true, false])('directs a job storage fault to a technician in Dev %s', async dev_mode => {
+  const reason = 'Job save failed.';
+  const ipc = { executor_link: true, executor_reachable: true, dev_mode, operator_check: { reason, technician: false },
+    manual_visit: { id: 'visit-1', station: 3 } };
+  const agv = await open(() => ipc);
+  ipc.operator_check.technician = true;
+  ipc.dev_holds = { items: [{ id: 'review', cause: reason, path: 'Hard · Job storage fault · Check the saved records.',
+    remedy: 'Check the saved records.', reset: null, since: stamp }], events: [] };
+  await agv.refreshPorts();
+  const panel = app.get('[data-ui="agv.call.panel"]').text();
+  expect(panel).toContain(reason);
+  expect(panel).toContain('Hard · Check the records · Check the saved records.');
+  expect(panel).not.toMatch(/use Operator check|Check the item location/i);
+  expect(app.find('[data-ui="agv.holds.reset"]').exists()).toBe(false);
+});
+
+it.each([true,false])('resumes the current target once in Dev %s', async dev_mode => {
+  const target = 3;
+  const requests = [];
+  const agv = await open(body => {
+    if (body) requests.push(body);
+    return { dev_mode, executor_reachable:true, ipc_status_age_s:0, armed: true, executor_link: true, executor_boot: 'ipc-boot', executor_session: 'page-session',
+      executor_health: { wired_link_managed: true, manual_resume: true,
+        manual_travel_until: Date.now() / 1000 + 3600, manual_travel_min_battery: 20 },
+      status: { ...status, paused: true, station_arrival: true, target_station: target, battery_percent: 80 } };
+  }, 'off');
+  await app.get('[data-ui="agv.tabs.stations"]').trigger('click');
+  expect(app.get('[data-ui="agv.call.resume"]').text()).toBe('Resume');
+  await app.get('[data-ui="agv.call.resume"]').trigger('click');
+  await flushPromises();
+  expect(requests).toEqual([expect.objectContaining({ command: 'call_station', value: 3, resume: true,
+    executor_boot: 'ipc-boot', executor_session: 'page-session', stop_generation: 7,
+    attestation: { station: 3, id: expect.any(String), confirmed_at: expect.any(Number) } })]);
+});
+
+it.each([true,false])('needs one press for the safe hold in Dev mode only (%s)', async dev_mode => {
+  const requests = [];
+  await open(body => {
+    if (body) requests.push(body);
+    return { dev_mode, executor_link: true, executor_session: 'session-1',
+      status: { ...status, current_station: 2, target_station: 2, station_arrival: true },
+      operator_check: { reason: 'Lease expired', location: 'station 2', job_id: null, run_id: null, manual: false } };
+  });
+  await app.get('[data-ui="agv.check.location"]').trigger('click');
+  if (dev_mode) return expect(requests).toEqual([expect.objectContaining({ action: 'operator_check', location: 'station 2', confirmed: true })]);
+  expect(app.get('[data-ui="agv.check.abort"]').text()).toBe('Confirm safe hold');
+  expect(requests).toEqual([]);
+});
+
+it('changes a Stop limit in Dev mode only', async () => {
+  const writes = [], ipc = { ...currentIPC, dev_mode: true, armed: false, stop_limits: [
+    { id: 'ur_gap_s', group: 'AGV', label: 'Stop when no UR10e data comes for', unit: 's', low: 1, high: 10, value: 3, default: 3 },
+    { id: 'arm_shift_deg', group: 'Arm', label: 'The arm can shift between two steps by', unit: '°', low: .05, high: 2, value: .3, default: .3 }] };
+  const agv = await open((body, path) => {
+    if (body) { writes.push([path, body]); ipc.stop_limits = ipc.stop_limits.map(row => ({ ...row, value: body.stop_limits[row.id] ?? row.value })); return body; }
+    return ipc;
+  }, 'off');
+  const limits = mount(StopLimits, { props: { agv }, global: { plugins: [OpenVue] } });
+  const press = async id => { await limits.get(`[data-ui="agv.limits.${id}"]`).trigger('click'); await flushPromises(); };
+  await press('save');
+  expect(writes).toEqual([]);
+  expect(limits.get('[data-ui="agv.limits.panel"]').findAll('h3').map(title => title.text())).toEqual(['AGV', 'Arm']);
+  limits.getComponent('[data-ui="agv.limits.value"]').vm.$emit('update:modelValue', 5);
+  await flushPromises();
+  await press('save');
+  expect(writes).toEqual([['/api/dev-pose-bypass', { stop_limits: { ur_gap_s: 5 } }]]);
+  await press('default');
+  expect(writes[1]).toEqual(['/api/dev-pose-bypass', { stop_limits: { ur_gap_s: 3, arm_shift_deg: .3 } }]);
+  ipc.dev_mode = false;
+  await agv.refreshPorts();
+  expect(limits.find('[data-ui="agv.limits.panel"]').exists()).toBe(false);
+  expect(limits.text()).toContain('Dev mode only');
+  limits.unmount();
+});
+
+it('shows the tower beep choice in Dev mode only', async () => {
+  const writes = [], ipc = { ...currentIPC, dev_mode: true, beep_muted: true };
+  const agv = await open((body, path) => {
+    if (body) { writes.push([path, body]); ipc.beep_muted = body.beep_muted; return body; }
+    return ipc;
+  }, 'off');
+  await app.get('[data-ui="agv.tabs.stations"]').trigger('click');
+  const button = () => app.find('[data-ui="agv.beep"]');
+  expect(app.text()).toContain('Beep muted');
+  expect(button().text()).toContain('Unmute');
+  await button().trigger('click');
+  await flushPromises();
+  expect(writes).toEqual([['/api/dev-pose-bypass', { beep_muted: false }]]);
+  expect(button().text()).toContain('Mute beep');
+  ipc.dev_mode = false;
+  await agv.refreshPorts();
+  expect(button().exists()).toBe(false);
+});
+
+it('keeps the Arm form during a normal idle interval', async () => {
+  const agv = await open(() => ({ executor_link: true, executor_reachable: true,
+    executor_health: { wired_link_managed: true, simulated: false }, wired_link_down: false,
+    feedback_idle_limit_s: 10, job_gateway: true, module_arm_enrolled: true,
+    owner: 'dev-console-robot', module_lease_id: 'fixture' }), 'off');
+  app.get('#agv-armed').element.click();
+  await flushPromises();
+  await app.get('#module-arm-operator').setValue('fixture');
+  agv.state = { ...agv.state, status_age_s: 9, wired_link_down: true, link_display_down: false };
+  await nextTick();
+  expect(app.find('#module-arm-operator').element?.value).toBe('fixture');
+  expect(app.get('#module-arm-station').element.value).toBe('1');
+  expect(app.get('[data-ui="agv.arm.confirm"]').element.disabled).toBe(false);
+  agv.state = { ...agv.state, status_age_s: 0, wired_link_down: false };
+  await nextTick();
+  expect(app.get('[data-ui="agv.arm.confirm"]').element.disabled).toBe(false);
+  agv.state = { ...agv.state, stop_generation: 8 };
+  await nextTick();
+  expect(app.find('#module-arm-operator').exists()).toBe(false);
+});
+
+it('shows a Move anyway refusal and reads status again without a call', async () => {
+  const paths = [];
+  await open((body, path) => {
+    paths.push(path);
+    if (path === '/api/dev-pose-bypass') return { error: 'Journal timeout', message: 'Cannot save the review.' };
+    return { ...currentIPC, armed: true, dev_mode: true, dev_review: { nonce: 'current', joints: [1,2,3,4,5,6] },
+      executor_health: { manual_travel_until: Date.now() / 1000 + 3600, manual_travel_min_battery: 20 },
+      status: { ...status, max_stations: 1, battery_percent: 80 } };
+  });
+  await app.get('#agv-station-2').trigger('click');
+  await flushPromises();
+  paths.length = 0;
+  await app.get('[data-ui="agv.call.confirm"]').trigger('click');
+  await flushPromises();
+  expect(app.text()).toContain('Cannot save the review.');
+  expect(paths[0]).toBe('/api/dev-pose-bypass');
+  expect(paths.slice(1).some(path => path.startsWith('/api/agv?'))).toBe(true);
+  expect(paths).not.toContain('/api/agv');
+});
+
+it.each([[true, 'Arm state unknown'], [false, 'Disarmed']])('uses the last IPC Arm state %s with an old AGV report', async (armed, text) => {
+  await open(() => ({ ...currentIPC, armed, status_age_s: 6, job_gateway: true }));
+  expect(app.get('[data-ui="agv.owner.panel"]').text()).toContain(text);
+});
+
+it('shows no error after an approved hand remote move', async () => {
+  await open((body, path) => path === '/api/dev-pose-bypass' ? { approved: true } : { ...currentIPC, dev_mode: true,
+    dev_review: { nonce: 'current', joints: [1, 2, 3, 4, 5, 6] } });
+  await app.get('[data-ui="agv.tabs.stations"]').trigger('click');
+  await app.get('[data-ui="agv.call.remote"]').trigger('click');
+  await app.get('[data-ui="agv.call.confirm"]').trigger('click');
+  await flushPromises();
+  expect(app.text()).not.toContain('did not confirm the move');
+});
+
+it('clears a local pending Stop only for the same confirmed receipt in history', async () => {
+  const ipc = { ...currentIPC, stop_unconfirmed: false };
+  const agv = await open(body => {
+    if (body?.command === 'stop') Object.assign(ipc, { stop_unconfirmed: true,
+      executor_stop_delivery: { stop_id: body.request_id, confirmed: false } });
+    return ipc;
+  });
+  await app.get('[data-ui="agv.stop"]').trigger('click');
+  await flushPromises();
+  const stop_id = ipc.executor_stop_delivery.stop_id;
+  Object.assign(ipc, { stop_unconfirmed: false, executor_stop_delivery: null,
+    executor_stop_history: { stop_id: 'other', confirmed: true } });
+  await agv.refreshPorts();
+  expect(app.text()).toContain('Stop unconfirmed');
+  ipc.executor_stop_history = { stop_id, confirmed: true };
+  await agv.refreshPorts();
+  expect(app.text()).not.toContain('Stop unconfirmed');
+  expect(agv.unconfirmedStopId).toBeFalsy();
+});
+
+it('unblocks everything that needs no motion with one press, then offers Release Pause', async () => {
+  // 12-23: the Stop was confirmed, but no page offered a way to close the Operator check.
+  const calls = [], row = (id, reset = 'Close.') => ({ id, cause: 'Pause. Target station 2.', remedy: 'Check.', reset });
+  const state = { executor_link: true, executor_reachable: true, dev_mode: true, ipc_status_age_s: 0, connected: true, owner: null, stop_unconfirmed: true,
+    staff_stop_ticket: { stop_id: 'halt', generation: 51 }, executor_session: 'session', module_arm_enrolled: true, status_age_s: 0, stale: false,
+    status: { mode: 2, max_stations: 16, current_station: 3, target_station: 2, station_arrival: false, stopped: true, paused: true, actual_speed_m_h: 0,
+      fault_code: 0, obstacle_stop: false, command_stop: false, battery_percent: 80 },
+    dev_holds: { nonce: 'n', events: [], items: [row('staff_stop'), row('review', null), row('receipts'), row('execution'), row('pause')] } };
+  const close = id => { state.dev_holds = { ...state.dev_holds, items: state.dev_holds.items.filter(item => item.id !== id) }; };
+  await open((body, path) => {
+    if (body) {
+      calls.push(body.action || body.reset);
+      if (body.action === 'staff_stop') { close('staff_stop'); state.dev_holds.items[0] = row('review'); }
+      else if (body.action === 'claim_owner') state.owner = 'agv-page';
+      else if (body.reset) close(body.reset);
+      if (path === '/api/dev-pose-bypass') return { approved: true };
+    }
+    return state;
+  });
+  expect(app.find('[data-ui="safety.pause.release"]').exists()).toBe(false);
+  await app.get('[data-ui="safety.unblock"]').trigger('click');
+  await vi.waitFor(() => expect(calls).toEqual(['staff_stop', 'review', 'receipts', 'execution']));
+  await vi.waitFor(() => expect(app.get('[data-ui="safety.pause.release"]').text()).toContain('drives to station 2 or home to station 1'));
+  expect(app.find('[data-ui="safety.unblock"]').exists()).toBe(false);
+  await app.get('[data-ui="safety.pause.release"]').trigger('click');
+  await vi.waitFor(() => expect(calls.slice(4)).toEqual(['claim_owner', 'pause']));
+});
+
+it('closes the Stop and all its records from the Operator check card, also when the IPC is busy', async () => {
+  // 12-28: the button in the card closed only the Stop. Then the card had no button and waited for ever.
+  const calls = [], row = id => ({ id, cause: 'Open.', remedy: 'Check.', reset: 'Close.' });
+  let busy = 2, items = [row('review'), row('receipts')];
+  await open((body, path) => {
+    if (path === '/api/dev-pose-bypass') {
+      calls.push(body.reset);
+      if (busy-- > 0) return { error: 'Wait for stopped AGV feedback.' };
+      items = items.filter(item => item.id !== body.reset);
+      return { approved: true };
+    }
+    return { executor_link: true, executor_reachable: true, dev_mode: true, ipc_status_age_s: 0, executor_boot: 'boot',
+      executor_stop: { stop_id: 'first', confirmed: true }, stop_unconfirmed: true,
+      operator_check: items.some(item => item.id === 'review') ? { reason: 'Travel pose', manual: true } : null,
+      dev_holds: { nonce: String(calls.length), events: [], items } };
+  });
+  const card = app.get('[data-ui="agv.check.panel"]');
+  expect(card.find('[data-ui="agv.stop.staff"]').exists()).toBe(false);
+  await card.get('[data-ui="safety.unblock"]').trigger('click');
+  await vi.waitFor(() => expect(calls).toEqual(['review', 'review', 'review', 'receipts']), { timeout: 4000 });
+  await vi.waitFor(() => expect(app.find('[data-ui="safety.unblock"]').exists()).toBe(false));
+});
+
+it('replaces the Unblock buttons when a new Stop comes during a press', async () => {
+  const stop = { stop_id: 'first', generation: 7 }, state = { executor_link: true, executor_reachable: true, ipc_status_age_s: 0, executor_boot: 'boot', executor_session: 's',
+    stop_generation: 7, stop_unconfirmed: true, staff_stop_available: true, staff_stop_ticket: stop, executor_stop: { stop_id: 'first', confirmed: false },
+    operator_check: { reason: 'Verify physical location.' }, dev_holds: { nonce: 'n', events: [], items: [{ id: 'staff_stop', cause: 'Stop.', remedy: 'Check.', reset: 'Close.' }] } };
+  const agv = await open(() => state, 'off');
+  const buttons = () => ['safety.unblock', 'agv.stop.staff'].map(id => app.find(`[data-ui="${id}"]`)).filter(row => row.exists()).map(row => row.element);
+  const [before] = [buttons()];
+  expect(before.length).toBeGreaterThan(0);
+  await agv.refreshPorts();
+  expect(buttons()).toEqual(before);
+  Object.assign(state, { staff_stop_ticket: { stop_id: 'second', generation: 8 }, stop_generation: 8, executor_stop: { stop_id: 'second', confirmed: false } });
+  await agv.refreshPorts();
+  await flushPromises();
+  expect(buttons()).toHaveLength(before.length);
+  expect(before.some(element => element.isConnected)).toBe(false);
+});
+
+it.each([false, true])('waits for new data before it repeats a refused Unblock (new Stop %s)', async newStop => {
+  // The console keeps the last IPC data for about a second. A repeat with the same data is refused again.
+  const sent = [], state = { executor_link: true, executor_reachable: true, dev_mode: true, ipc_status_age_s: 0,
+    dev_holds: { nonce: 'old', events: [], items: [{ id: 'execution', cause: 'Arm job.', remedy: 'Check.', reset: 'Close.' }] } };
+  let reads = 0;
+  await open((body, path) => {
+    if (path === '/api/dev-pose-bypass') {
+      sent.push(body.nonce);
+      if (body.nonce === 'old') return { error: 'The hold or lease changed. Check status.' };
+      state.dev_holds = { nonce: 'done', events: [], items: [] };
+      return { approved: true };
+    }
+    if (sent.length && ++reads === 3) Object.assign(state, { dev_holds: { ...state.dev_holds, nonce: 'new' } }, newStop && { executor_stop: { stop_id: 'second', confirmed: true } });
+    return state;
+  });
+  await app.get('[data-ui="safety.unblock"]').trigger('click');
+  if (newStop) {
+    await vi.waitFor(() => expect(reads).toBeGreaterThan(3), { timeout: 4000 });
+    await new Promise(done => setTimeout(done, 500));
+    expect(sent).toEqual(['old']);
+    return;
+  }
+  await vi.waitFor(() => expect(sent).toEqual(['old', 'new']), { timeout: 4000 });
+  await vi.waitFor(() => expect(app.find('[data-ui="safety.unblock"]').exists()).toBe(false));
+});
+
+it('says why Unblock is not possible', async () => {
+  await open(() => ({ executor_link: true, executor_reachable: true, dev_mode: true, ipc_status_age_s: 0,
+    dev_holds: { nonce: 'n', events: [], items: [{ id: 'review', cause: 'Item in the gripper.', remedy: 'Locate the item.', reset: null }] } }));
+  expect(app.get('[data-ui="safety.unblock.panel"]').text()).toContain('Item in the gripper. Locate the item.');
 });

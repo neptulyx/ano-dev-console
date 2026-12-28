@@ -107,7 +107,7 @@ it('sends browser enrollment with the collision editor scene request', async () 
   const { window } = dom;
   const native = vi.fn();
   window.fetch = native;
-  window.sessionStorage.setItem('anodizing.operator.enrollment', 'fixture-enrollment');
+  window.localStorage.setItem('anodizing.operator.enrollment', 'fixture-enrollment');
   try {
     window.eval(code);
     const body = JSON.stringify({ action: 'scene-read', request_id: 'test-scene' });

@@ -16,7 +16,7 @@ def test_line_link_reports_loss_changes_diagnosis_and_recovers():
     assert loss['state'] == 'lost'
     assert loss['since']
     assert loss['cause'] == 'adapter_no_link'
-    assert 'USB Wi-Fi dongle' in loss['hint']
+    assert 'network cable' in loss['hint']
 
     carrier = True
     link.sample(False, 6)
@@ -53,9 +53,9 @@ def test_watchdog_stuck_marker_supplies_existing_hint_only_during_link_loss(tmp_
     lost_at = link.state['since']
     marker.write_text('Katana line Wi-Fi is stuck. Reboot Katana.')
     link.sample(False, 5)
-    assert link.state['hint'] == 'Katana line Wi-Fi is stuck. Reboot Katana.'
+    assert 'line switch' in link.state['hint']
     assert link.state['since'] == lost_at
-    assert 'Reboot Katana' in link.failure_message()
+    assert 'restart Katana' in link.failure_message()
 
     healthy = LineLink(lambda: True)
     healthy.sample(True, 0)

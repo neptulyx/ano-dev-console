@@ -60,6 +60,11 @@
     "component": "AgvPage.vue"
   },
   {
+    "id": "agv.beep",
+    "description": "Mute or unmute the tower beep",
+    "component": "AgvPage.vue"
+  },
+  {
     "id": "agv.bluetooth.cancel",
     "description": "Cancel the reviewed change",
     "component": "AgvBluetooth.vue"
@@ -190,11 +195,6 @@
     "component": "AgvBluetooth.vue"
   },
   {
-    "id": "agv.call.acknowledge",
-    "description": "Acknowledge the terminal manual station visit result",
-    "component": "AgvPage.vue"
-  },
-  {
     "id": "agv.call.attestation",
     "description": "Review the station and confirm e-stop, folded arm, clear path and clear tank equipment",
     "component": "AgvPage.vue"
@@ -237,6 +237,11 @@
   {
     "id": "agv.call.reason",
     "description": "Shared reason station calls are disabled",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.call.remote",
+    "description": "Review one hand remote trip",
     "component": "AgvPage.vue"
   },
   {
@@ -290,13 +295,33 @@
     "component": "AgvPage.vue"
   },
   {
-    "id": "agv.check.unsure",
-    "description": "Show safe instructions when the physical location is uncertain",
+    "id": "agv.controls.panel",
+    "description": "Connection and commands",
     "component": "AgvPage.vue"
   },
   {
-    "id": "agv.controls.panel",
-    "description": "Connection and commands",
+    "id": "agv.holds.cancel",
+    "description": "Cancel the reset",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.holds.confirm",
+    "description": "Confirm the reset",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.holds.copy",
+    "description": "Copy IPC details",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.holds.open",
+    "description": "Show holds on Stations",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.holds.reset",
+    "description": "Review the reset",
     "component": "AgvPage.vue"
   },
   {
@@ -313,6 +338,26 @@
     "id": "agv.jobs.toggle",
     "description": "Show recent IPC client jobs",
     "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.limits.default",
+    "description": "Use the default limits",
+    "component": "StopLimits.vue"
+  },
+  {
+    "id": "agv.limits.panel",
+    "description": "Stop limits that a person can change in Dev mode",
+    "component": "StopLimits.vue"
+  },
+  {
+    "id": "agv.limits.save",
+    "description": "Save the changed Stop limits",
+    "component": "StopLimits.vue"
+  },
+  {
+    "id": "agv.limits.value",
+    "description": "One Stop limit",
+    "component": "StopLimits.vue"
   },
   {
     "id": "agv.link.address",
@@ -493,6 +538,36 @@
     "id": "agv.pause",
     "description": "AGV Pause (station-call mode)",
     "component": "StopBar.vue"
+  },
+  {
+    "id": "agv.power",
+    "description": "UR10e and IPC power",
+    "component": "PowerCard.vue"
+  },
+  {
+    "id": "agv.power.cancel",
+    "description": "Cancel the power review",
+    "component": "PowerCard.vue"
+  },
+  {
+    "id": "agv.power.confirm",
+    "description": "Confirm the power command",
+    "component": "PowerCard.vue"
+  },
+  {
+    "id": "agv.power.ipc",
+    "description": "Shut down the IPC",
+    "component": "PowerCard.vue"
+  },
+  {
+    "id": "agv.power.review",
+    "description": "Power command review",
+    "component": "PowerCard.vue"
+  },
+  {
+    "id": "agv.power.robot",
+    "description": "Change the UR10e power",
+    "component": "PowerCard.vue"
   },
   {
     "id": "agv.raw.activity",
@@ -680,6 +755,21 @@
     "component": "AgvRecord.vue"
   },
   {
+    "id": "agv.recovery",
+    "description": "IPC recovery and hand remote status",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.recovery.home",
+    "description": "Confirm that the AGV is at station 1",
+    "component": "AgvPage.vue"
+  },
+  {
+    "id": "agv.recovery.step",
+    "description": "Station 1 recovery step",
+    "component": "AgvPage.vue"
+  },
+  {
     "id": "agv.speed.cancel",
     "description": "Cancel the reviewed wired speed change",
     "component": "AgvPage.vue"
@@ -760,21 +850,6 @@
     "component": "AgvPage.vue"
   },
   {
-    "id": "agv.stop.staff.cancel",
-    "description": "Cancel staffed Stop review",
-    "component": "AgvPage.vue"
-  },
-  {
-    "id": "agv.stop.staff.confirm",
-    "description": "Confirm the observed AGV Stop to the IPC",
-    "component": "AgvPage.vue"
-  },
-  {
-    "id": "agv.stop.staff.review",
-    "description": "Staffed Stop review panel",
-    "component": "AgvPage.vue"
-  },
-  {
     "id": "agv.tabs.connection",
     "description": "Connection tab",
     "component": "AgvPage.vue"
@@ -795,9 +870,24 @@
     "component": "AgvPage.vue"
   },
   {
-    "id": "agv.ur.status.panel",
-    "description": "UR10e status panel",
-    "component": "AgvPage.vue"
+    "id": "config.tabs.boxes",
+    "description": "Open the Boxes tab",
+    "component": "App.vue"
+  },
+  {
+    "id": "config.tabs.limits",
+    "description": "Open the Limits tab",
+    "component": "App.vue"
+  },
+  {
+    "id": "config.tabs.list",
+    "description": "Select a Config tab",
+    "component": "App.vue"
+  },
+  {
+    "id": "config.tabs.pose",
+    "description": "Open the Travel pose tab",
+    "component": "App.vue"
   },
   {
     "id": "layout.header",
@@ -830,6 +920,71 @@
     "component": "layout/AppTopbar.vue"
   },
   {
+    "id": "loop.action",
+    "description": "Select PICK and PLACE or a single step",
+    "component": "PickLoop.vue"
+  },
+  {
+    "id": "loop.arm",
+    "component": "AgvOwnership.vue",
+    "description": "Approves loop movement for this page in Dev mode."
+  },
+  {
+    "id": "loop.continue",
+    "description": "Review the interrupted step",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "loop.force",
+    "description": "Show the force at the tool",
+    "component": "PickLoop.vue"
+  },
+  {
+    "id": "loop.gripper",
+    "description": "Open or close the gripper. The arm does not move",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "loop.input",
+    "description": "Loop setting",
+    "component": "PickLoop.vue"
+  },
+  {
+    "id": "loop.item",
+    "description": "Select the item box in the gripper",
+    "component": "PickLoop.vue"
+  },
+  {
+    "id": "loop.more",
+    "description": "Show the motion limits of the loop",
+    "component": "PickLoop.vue"
+  },
+  {
+    "id": "loop.panel",
+    "description": "Pick/place loop",
+    "component": "PickLoop.vue"
+  },
+  {
+    "id": "loop.retry",
+    "description": "Read the projects again",
+    "component": "PickLoop.vue"
+  },
+  {
+    "id": "loop.start",
+    "description": "Review the new loop",
+    "component": "AgvOwnership.vue"
+  },
+  {
+    "id": "loop.transfers",
+    "description": "Number of transfers",
+    "component": "PickLoop.vue"
+  },
+  {
+    "id": "loop.travel",
+    "description": "Move the arm to the travel pose",
+    "component": "AgvOwnership.vue"
+  },
+  {
     "id": "nav.agv",
     "description": "Open AGV commissioning",
     "component": "layout/AppTopbar.vue"
@@ -837,6 +992,11 @@
   {
     "id": "nav.calibration",
     "description": "Open Calibration",
+    "component": "layout/AppTopbar.vue"
+  },
+  {
+    "id": "nav.config",
+    "description": "Open the Config page",
     "component": "layout/AppTopbar.vue"
   },
   {
@@ -875,8 +1035,88 @@
     "component": "StopBar.vue"
   },
   {
+    "id": "safety.pause.release",
+    "description": "Release Pause: the AGV drives on",
+    "component": "Unblock.vue"
+  },
+  {
+    "id": "safety.status.toggle",
+    "description": "Show or hide the status details",
+    "component": "StopBar.vue"
+  },
+  {
+    "id": "safety.unblock",
+    "description": "Close every record that needs no motion",
+    "component": "Unblock.vue"
+  },
+  {
+    "id": "safety.unblock.panel",
+    "description": "Records that block the AGV",
+    "component": "Unblock.vue"
+  },
+  {
     "id": "select.option",
     "description": "One option in an open OpenVue selection list",
     "component": "main.js"
+  },
+  {
+    "id": "stage.accept",
+    "description": "Accept the review",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.cancel",
+    "description": "Cancel the stage",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.check",
+    "description": "Check the job",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.fixed",
+    "description": "Confirm the marker and object positions",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.hash",
+    "description": "Enter the project hash",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.name",
+    "description": "Select a stage",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.panel",
+    "description": "Show the IPC stages",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.setup",
+    "description": "Confirm a Plan setup check",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.start",
+    "description": "Start the stage",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.station",
+    "description": "Select the station",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.tank",
+    "description": "Select the tank tag",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.tcp",
+    "description": "Confirm the active TCP",
+    "component": "Stage.vue"
   }
 ]

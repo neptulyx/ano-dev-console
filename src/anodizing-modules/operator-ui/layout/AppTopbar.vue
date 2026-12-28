@@ -35,9 +35,9 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <header ref="header" data-ui="layout.header" class="layout-topbar sticky top-0 z-[2000]" data-module="agv">
+    <header ref="header" data-ui="layout.header" class="layout-topbar sticky top-0 z-[2000]" :data-module="route.slice(2)">
         <div class="layout-topbar-nav relative flex items-center justify-between gap-2 px-(--layout-gutter) pt-1">
-            <a data-ui="layout.home" href="/dev/" class="layout-topbar-logo inline-flex items-center gap-[.45rem] text-[1.2rem] font-[750]" @click="closeMenus()">
+            <a data-ui="layout.home" href="#/agv" class="layout-topbar-logo inline-flex items-center gap-[.45rem] text-[1.2rem] font-[750]" @click="closeMenus()">
                 Dev console <Tag class="layout-dev-tag" value="DEV" />
             </a>
             <nav data-ui="nav.panel" aria-label="Modules" @keydown.esc="closeMenus(true)">
@@ -45,10 +45,11 @@ onUnmounted(() => {
                     label="Menu" icon="pi pi-bars" variant="outlined"
                     :aria-expanded="menuOpen" aria-controls="operator-nav" @click="menuOpen ? closeMenus() : menuOpen = true" />
                 <div data-ui="layout.sidebar" id="operator-nav" class="layout-nav-content flex items-center gap-1" :class="{ 'is-open': menuOpen }">
-                    <a data-ui="nav.agv" class="layout-tab flex min-h-[44px] items-center px-3" href="/dev/" aria-current="page" @click="closeMenus()">AGV</a>
-                    <a data-ui="nav.calibration" class="layout-tab flex min-h-[44px] items-center px-3" href="/calibration" @click="closeMenus()">Calibration</a>
-                    <a data-ui="nav.teaching" class="layout-tab flex min-h-[44px] items-center px-3" href="/teaching" @click="closeMenus()">Teaching</a>
-                    <a data-ui="nav.pick.place" class="layout-tab flex min-h-[44px] items-center px-3" href="/pick-place" @click="closeMenus()">Pick/place</a>
+                    <a data-ui="nav.agv" class="layout-tab flex min-h-[44px] items-center px-3" href="#/agv" :aria-current="route === '#/agv' ? 'page' : null" @click="closeMenus()">AGV</a>
+                    <a data-ui="nav.calibration" class="layout-tab flex min-h-[44px] items-center px-3" href="#/calibration" :aria-current="route === '#/calibration' ? 'page' : null" @click="closeMenus()">Calibration</a>
+                    <a data-ui="nav.teaching" class="layout-tab flex min-h-[44px] items-center px-3" href="#/teaching" :aria-current="route === '#/teaching' ? 'page' : null" @click="closeMenus()">Teaching</a>
+                    <a data-ui="nav.pick.place" class="layout-tab flex min-h-[44px] items-center px-3" href="#/pick-place" :aria-current="route === '#/pick-place' ? 'page' : null" @click="closeMenus()">Pick/place</a>
+                    <a data-ui="nav.config" class="layout-tab flex min-h-[44px] items-center px-3" href="#/config" :aria-current="route === '#/config' ? 'page' : null" @click="closeMenus()">Config</a>
                 </div>
                 <div v-if="menuOpen" data-ui="layout.navigation.dismiss" class="layout-menu-dismiss fixed inset-x-0 bottom-0 z-1"
                     aria-hidden="true" @click="closeMenus()" />

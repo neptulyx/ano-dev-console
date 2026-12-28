@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { parse } from '@vue/compiler-sfc';
 import { expect, it } from 'vitest';
@@ -65,6 +66,10 @@ it('declares each selector once and keeps the registry in sync with its Vue sour
   expect(registry.map(({ id, component }) => ({ id, file: component })))
     .toEqual(declarations.sort((a, b) => a.id.localeCompare(b.id)));
   expect(registry.every(({ description }) => description && !description.includes('\n'))).toBe(true);
+});
+
+it('lists the current IDs in UI_IDS.md', () => {
+  execFileSync(process.execPath, ['generate-ui-ids.mjs', '--check'], { cwd: import.meta.dirname, stdio: 'pipe' });
 });
 
 it('uses component widgets for app-owned controls, disclosures and tables', () => {

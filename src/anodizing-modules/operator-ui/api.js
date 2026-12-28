@@ -27,14 +27,15 @@ async function fetchLocal(path, body, timeout, cache, keepalive) {
 export async function request(path, body, timeout = 8000, keepalive = false) {
   const response = await fetchLocal(path, body, timeout, 'no-store', keepalive);
   const value = await response.json();
-  if (!response.ok) throw Object.assign(new Error(value.error), {
+  if (!response.ok) throw Object.assign(new Error(value.error || value.message || value.reason), {
+    beforeSubmit: value.before_submit === true,
     status: response.status, code: value.code, operatorMessage: value.message, hint: value.hint,
   });
   return value;
 }
 
 export function simulationEnabled() {
-  return document.querySelector('meta[name="module-simulation"]')?.content !== 'off';
+  return document.querySelector('meta[name="module-simulation"]:not([data-station])')?.content !== 'off';
 }
 
 export async function requestBytes(path, cache = 'no-cache') {

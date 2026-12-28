@@ -19,6 +19,7 @@ defineProps({
   urgent: Boolean,
   stop: Boolean,
   primary: Boolean,
+  motion: Boolean, // The button starts a real movement.
   shortcut: Boolean,
   current: Boolean,
 });
@@ -28,8 +29,8 @@ defineEmits(['press']);
 <template>
   <div class="control grid min-w-0 max-w-full auto-rows-min grid-cols-[minmax(0,1fr)] content-start justify-items-start gap-[.2rem]" :class="{ 'w-full': fluid }" v-tooltip.bottom="tooltip || (!whyId && why)">
     <Button :data-ui="dataUi" :data-ui-key="dataUiKey" :id="'agv-' + id" :label="label" type="button" :disabled="Boolean(why)"
-      :class="{ urgent, stop }" :fluid="fluid" :outlined="outlined" :severity="stop ? 'danger' : primary ? undefined : 'secondary'"
-      :icon="stop ? 'pi pi-stop-circle' : why ? 'pi pi-lock text-sm' : undefined"
+      :class="{ urgent, stop }" :fluid="fluid" :outlined="outlined" :severity="stop ? 'danger' : motion ? 'warn' : primary ? undefined : 'secondary'"
+      :icon="stop ? 'pi pi-stop-circle' : why ? 'pi pi-lock text-sm' : motion ? 'pi pi-exclamation-triangle' : undefined"
       :aria-describedby="(whyId || 'agv-' + id + '-why') + ' agv-' + id + '-outcome'"
       :aria-keyshortcuts="shortcut ? 'Escape' : undefined" :aria-current="current ? 'true' : undefined"
       :aria-busy="outcome?.pending || outcome?.tone === 'running'" @click="$emit('press')" />

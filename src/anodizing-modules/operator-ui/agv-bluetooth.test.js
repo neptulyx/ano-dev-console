@@ -142,17 +142,17 @@ it('requires review and confirmation to erase the route and displays the read-ba
 it('shows why an action was refused and what to do next', async () => {
   vi.stubGlobal('fetch', vi.fn(async (_path, options) => options.body
     ? { ok: false, status: 400, json: async () => ({ error: 'future_ble_code', code: 'future_ble_code',
-      message: 'Reason reported: future_ble_code.', hint: 'Tell the technician.' }) }
+      message: 'Reason reported: future_ble_code.', hint: 'Check the log.' }) }
     : { ok: true, json: async () => ({ configured: true, active: false }) }));
   app = mount(AgvBluetooth, { attachTo: document.body, global: { plugins: [OpenVue] } });
   await flushPromises();
   await app.get('[data-ui="agv.bluetooth.connect"]').trigger('click');
   await flushPromises();
   expect(app.get('[role="alert"]').text()).toContain(
-    'Connect Bluetooth refused. Reason reported: future_ble_code. Tell the technician.');
+    'Connect Bluetooth refused. Reason reported: future_ble_code. Check the log.');
 });
 
-it('enables only a lower 7D speed on the managed Dev console', async () => {
+it.each([true, false])('allows only a lower linked speed with Dev mode %s', async devMode => {
   const sent = [];
   const fields = [
     { field: '7D', name: 'Main drive speed setpoint', value: 900, writable: true, minimum: 500, maximum: 1500 },
@@ -164,7 +164,7 @@ it('enables only a lower 7D speed on the managed Dev console', async () => {
     return { ok: true, json: async () => ({ configured: true, connected: Boolean(body), linked_speed: true,
       fields, blocked: 'Settings writes are available through Wired only on this installation.', route: { counts: [1, 0] } }) };
   }));
-  app = mount(AgvBluetooth, { props: { wiredOnly: true }, attachTo: document.body, global: { plugins: [OpenVue] } });
+  app = mount(AgvBluetooth, { props: { wiredOnly: true, devMode }, attachTo: document.body, global: { plugins: [OpenVue] } });
   await flushPromises();
   await app.get('[data-ui="agv.bluetooth.connect"]').trigger('click');
   await flushPromises();
@@ -177,7 +177,7 @@ it('enables only a lower 7D speed on the managed Dev console', async () => {
   expect(review.element.disabled).toBe(true);
   await value.setValue(500);
   await app.get('form[data-ui="agv.bluetooth.write"]').trigger('submit');
-  await app.get('[data-ui="agv.bluetooth.confirm"]').trigger('click');
+  if (!devMode) await app.get('[data-ui="agv.bluetooth.confirm"]').trigger('click');
   await flushPromises();
   expect(sent.at(-1)).toMatchObject({ action: 'write', field: '7D', old: 900, value: 500, confirmed: true });
 });
@@ -210,4 +210,23 @@ it('requires an operator at the e-stop before requesting read-only speed recover
     operator: 'example-operator', confirmed: true,
   });
   expect(app.text()).toContain('Bluetooth and wired speed verified.');
+});
+
+it('keeps Read available during a heartbeat', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    let pending = false;
+    vi.stubGlobal('fetch', vi.fn(async (_path, options) => {
+      const action = options.body && JSON.parse(options.body).action;
+      if (action === 'heartbeat') { pending = true; return new Promise(() => {}); }
+      return { ok: true, json: async () => ({ configured: true, connected: !!action, active: !!action }) };
+    }));
+    app = mount(AgvBluetooth, { global: { plugins: [OpenVue] } });
+    await flushPromises();
+    await app.get('[data-ui="agv.bluetooth.connect"]').trigger('click');
+    await flushPromises();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(pending).toBe(true);
+    expect(app.get('[data-ui="agv.bluetooth.read"]').element.disabled).toBe(false);
+  } finally { vi.useRealTimers(); }
 });

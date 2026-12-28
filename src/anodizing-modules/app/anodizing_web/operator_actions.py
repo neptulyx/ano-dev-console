@@ -40,7 +40,7 @@ class OperatorActions:
             return result
 
     def _file_error(self, route, path, error):
-        self.fault = f'{path}: {error} Preserve the operator journal and call a technician.'
+        self.fault = f'{path}: {error} Preserve the operator journal and check the saved records.'
         self.on_fault(route, self.fault, technician=True)
         return ValueError(self.fault)
 

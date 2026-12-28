@@ -4,7 +4,7 @@ import { indicatorModels, obstacleReported, paintMeter, paintStations, stationSt
 
 const state = {
   feedback_active_limit_s: 3, feedback_idle_limit_s: 5,
-  heartbeat_interval_s: 1, heartbeat_age_s: .4, lease_limit_s: 10, lease_remaining_s: 9.6,
+  owner: 'dev-console', lease_limit_s: 10, lease_remaining_s: 9.6,
   arm_confirmation_limit_s: 1800, arm_confirmation_remaining_s: 900, battery_floor: 20,
 };
 const report = {
@@ -22,8 +22,8 @@ it('drains the same age bar from fresh feedback through stale and unknown readin
   paintMeter(root, models(state, 1).data);
   expect(mark.dataset.tone).toBe('green');
   expect(mark.style.getPropertyValue('--fill')).toBe('80%');
-  expect(root.textContent).toBe('1 s old');
-  paintMeter(root, models(state, 3.2).data);
+  expect(root.textContent).toBe('1 s ago');
+  paintMeter(root, models({ ...state, feedback_idle_limit_s: 10 }, 6.4).data);
   expect(mark.dataset.tone).toBe('amber');
   expect(mark.style.getPropertyValue('--fill')).toBe('36%');
   paintMeter(root, models({ ...state, armed: true }, 3.2).data);
@@ -35,11 +35,11 @@ it('drains the same age bar from fresh feedback through stale and unknown readin
   expect(mark.style.getPropertyValue('--fill')).toBe('0%');
 });
 
-it('drains the heartbeat against the live lease limit and keeps a bar when it is absent', () => {
+it('drains the lease against the live lease limit and keeps a bar when it is absent', () => {
   const root = new JSDOM('<span></span>').window.document.querySelector('span');
-  for (const [age, tone, fill] of [[0, 'green', '100%'], [.4, 'green', '96%'], [2, 'amber', '80%'],
+  for (const [age, tone, fill] of [[0, 'green', '100%'], [.4, 'green', '96%'], [2, 'green', '80%'], [6, 'amber', '40%'],
     [10, 'red', '0%'], [null, 'unknown', '0%']]) {
-    paintMeter(root, models({ ...state, heartbeat_age_s: age }, 0).heartbeat);
+    paintMeter(root, models({ ...state, lease_remaining_s: age == null ? null : 10 - age }, 0).lease);
     expect(root.firstElementChild.dataset.tone).toBe(tone);
     expect(root.firstElementChild.style.getPropertyValue('--fill')).toBe(fill);
   }
@@ -59,7 +59,7 @@ it('ages lease and trip time locally and marks the configured battery floor', ()
   const result = models({
     ...state, trip: { crossed: 2, total: 8, elapsed_s: 40, cap_s: 150, no_progress_s: 19, watchdog_s: 24 },
   }, 1, 3);
-  expect(result.lease).toMatchObject({ tone: 'amber', label: '7 s left' });
+  expect(result.lease).toMatchObject({ tone: 'green', label: '7 s left' });
   expect(result.lease.ratio).toBeCloseTo(6.6 / 10);
   expect(result.trip.label).toContain('2 / 8 stations');
   expect(result.trip.label).toContain('43 / 150 s');
@@ -79,9 +79,9 @@ it('empties each countdown at its limit without changing warning thresholds', ()
     expect(fresh[name]).toMatchObject({ tone: 'green', ratio: 1 });
     expect(expired[name]).toMatchObject({ tone: 'red', ratio: 0 });
   }
-  const boundary = models({ ...state, heartbeat_age_s: 1.5, lease_remaining_s: 8.5, trip }, 1.5);
+  const boundary = models({ ...state, lease_remaining_s: 8.5, trip }, 1.5);
   expect(boundary.data.tone).toBe('green');
-  expect(boundary.heartbeat.tone).toBe('green');
+  expect(models({ ...state, owner: null }, 0).lease).toBeNull();
   expect(boundary.lease.tone).toBe('green');
   expect(models({ ...state, trip: { ...trip, elapsed_s: 30, no_progress_s: 14 } }, 0).trip.tone).toBe('green');
   expect(models({ ...state, trip: { ...trip, elapsed_s: 30, no_progress_s: 14 } }, 0).progress.tone).toBe('green');
@@ -115,4 +115,9 @@ it('shows obstacle flags and the trigger station without treating 0xcc as an inp
   expect(obstacleReported({ ...report, obstacle_stop: true })).toBe(true);
   expect(stopReason({ code: 'agv_obstacle', station: 8 })).toBe('AGV obstacle at station 8');
   expect(stopReason({ code: 'no_arrival' })).toBe('No arrival in time');
+});
+
+it('identifies the expired timer in Stop messages', () => {
+  expect(stopReason({ code: 'controller_lease_expired' })).toBe('Lease expired');
+  expect(stopReason({ code: 'module_heartbeat_expired' })).toBe('No signal from the module');
 });

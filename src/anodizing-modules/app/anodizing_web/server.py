@@ -26,6 +26,7 @@ from .job_client import DevModule
 from .operator_actions import OperatorActions
 from .operator_approval import read_operator_key
 from .site_profile import section
+from .station3_proxy import StationProxy
 
 WEB = Path(__file__).parent / 'web'
 OPERATOR_DIST = Path(__file__).parent / 'operator_dist'
@@ -37,9 +38,23 @@ LOOPBACK = str(IPv4Address(INADDR_LOOPBACK))
 SIMULATOR_ENROLLMENT_COOKIE = 'anodizing_simulated_operator'
 OPERATOR_ENROLLMENT_SECONDS = 12 * 60 * 60
 OPERATOR_HOST = 'dev.localhost'
-CALIBRATION_DEFAULTS = ('session', 'manifest', 'board', 'serial', 'robot_ip', 'camera_provider', 'camera_fps',
-                        'camera_exposure_us', 'camera_gain_db', 'intrinsics', 'calibration', 'verification',
-                        'collision_scene', 'views', 'tilt_deg', 'roll_deg')
+CAMERA_DEFAULTS = ('camera_provider', 'serial', 'intrinsics', 'camera_fps', 'camera_exposure_us', 'camera_gain_db')
+CALIBRATION_DEFAULTS = CAMERA_DEFAULTS + ('session', 'manifest', 'board', 'robot_ip', 'calibration', 'verification',
+                                          'collision_scene', 'views', 'tilt_deg', 'roll_deg')
+
+
+def calibration_defaults(profile):
+    def fields(source, names):
+        return {key: value for key, value in source.items() if key in names and type(value) in (str, int, float)}
+
+    defaults = fields(profile, CALIBRATION_DEFAULTS)
+    cameras = profile.get('cameras')
+    if isinstance(cameras, dict):
+        for provider in ('basler', 'hikrobot'):
+            preset = cameras.get(provider)
+            if isinstance(preset, dict) and preset.get('camera_provider') == provider:
+                defaults.setdefault('cameras', {})[provider] = fields(preset, CAMERA_DEFAULTS)
+    return defaults
 
 
 class Server(calibration_server.Server):
@@ -49,7 +64,14 @@ class Server(calibration_server.Server):
         super().__init__(port, root, robot_model=robot_model)
         try:
             self.RequestHandlerClass = Handler
+            self.station = StationProxy(os.getenv('ANODIZING_STATION3_SOCKET'))
             self.operator_key = read_operator_key(operator_key_file, self.root) if operator_key_file else None
+            self.stages = None
+            if self.operator_key and (config := os.getenv('ANODIZING_STAGE_CLIENT')):
+                from pickplace import Client as StageClient
+                from threading import Lock
+                self.stages = StageClient(**json.loads(Path(config).read_text()), signer=None)
+                self.stage_lock = Lock()
             if self.operator_key:
                 self.hosts = {f'{OPERATOR_HOST}:{self.server_port}'}
             self.bluetooth = agv_ble.Bluetooth(section(self.root, 'agv_bluetooth'),
@@ -120,6 +142,15 @@ class Server(calibration_server.Server):
 
 
 class Handler(calibration_server.Handler):
+    def parse_request(self):
+        self.began = time.monotonic()
+        return super().parse_request()
+
+    def log_request(self, code='-', size='-'):
+        # The page locks its buttons during a request. The log then shows which request was slow.
+        if (took := time.monotonic() - self.began) > 1:
+            print(f'Slow request: {self.command} {urlsplit(self.path).path} took {took:.1f} s, status {code}', flush=True)
+
     def reply(self, status, body, *args, cookie=None, **kwargs):
         if isinstance(body, dict) and 'gateway_review' in body and self.operator_key_required and not self.operator_has_key():
             body.pop('gateway_review')
@@ -153,6 +184,8 @@ class Handler(calibration_server.Handler):
                                            cache_control='public, max-age=31536000, immutable')
         except FileNotFoundError:
             pass
+        if self.server.station.path:
+            return self.reply(404, {'error': 'Not found.'})
         return super().operator_asset(path)
 
     @property
@@ -266,6 +299,8 @@ class Handler(calibration_server.Handler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path.startswith('/station3/'):
+            return self.server.station.serve(self)
         legacy_path = path in ('/operator', '/operator/')
         if not self.authorized(token=path.startswith('/api/') and not self.operator_key_required):
             if self.operator_key_required:
@@ -299,18 +334,21 @@ class Handler(calibration_server.Handler):
         if path == '/':
             return self.reply(302, b'', location=OPERATOR_PATH)
         if path in MODULE_PAGES:
-            return super().operator_asset(OPERATOR_PATH)
+            return self.reply(302, b'', 'text/plain', location=f'{OPERATOR_PATH}?tab={path}')
         if path == '/operator-auth.js':
             data, mtime, _ = self.server.cached_asset(WEB / 'operator-auth.js')
             return self.send_asset(data, 'text/javascript; charset=utf-8', mtime=mtime)
         if path == '/api/agv-bluetooth':
             return self.reply(200, self.server.bluetooth_status())
+        if path in ('/preview/UR-MODEL-NOTICE.txt', '/preview/THREE-LICENSE.txt'):
+            return self._preview_asset(path.removeprefix('/preview/'))
+        if self.server.station.path and path not in (
+                '/api/state', '/api/ur-power', '/api/agv-battery-history', '/api/agv'):
+            return self.reply(404, {'error': 'Not found.'})
         if path == '/api/scene':
             return self.reply(200, station_map.load(self.server.root))
         if path == '/api/calibration-defaults':
-            profile = section(self.server.root, 'calibration')
-            return self.reply(200, {key: value for key, value in profile.items()
-                                    if key in CALIBRATION_DEFAULTS and type(value) in (str, int, float)})
+            return self.reply(200, calibration_defaults(section(self.server.root, 'calibration')))
         if path == '/api/teacher-defaults':
             return self.teacher_defaults()
         if path == '/api/state':
@@ -326,7 +364,7 @@ class Handler(calibration_server.Handler):
                 try:
                     # A failed UR10e status read does not change AGV reachability.
                     status = link.client('ur-power')
-                    fields = ('reachable', 'mode', 'program_state', 'block')
+                    fields = ('reachable', 'mode', 'program_state', 'block', 'text', 'reason', 'actions')
                     return self.reply(200, {key: status[key] for key in fields if key in status})
                 except (OSError, ValueError):
                     pass
@@ -360,24 +398,54 @@ class Handler(calibration_server.Handler):
         if self.operator_key_required and not self.operator_has_key():
             state.pop('module_lease_id', None)
             state.pop('executor_session', None)
+        state['stage_available'] = getattr(self.server, 'stages', None) is not None
         state['module_arm_enrolled'] = self.operator_enrollment() is not None
         if not state['module_arm_enrolled']:
+            state.pop('pick_place_loop', None)
             state.pop('staff_stop_available', None)
             state.pop('staff_stop_ticket', None)
         if not self.operator_key_required or not state['module_arm_enrolled']:
+            state.pop('dev_holds', None)
             state.pop('dev_ack_reset', None)
             state.pop('dev_clear_stop', None)
+            if (state.get('homing') or {}).get('dev_home'):
+                state['homing'] = {k: v for k, v in state['homing'].items() if k != 'dev_home'}
         if original_action:
             state['operator_action'] = original_action
         return agv_feedback.status_feedback(dict(state, review_cursor=cursor, bluetooth_block=self.server.bluetooth.reason))
 
     def _reply_action_error(self, path, http_status, error):
         result = {'error': error}
+        if path == '/api/calibration-stage' and not self.stage_attempted:
+            result['before_submit'] = True
         if path in ('/api/agv', '/api/agv-bluetooth'):
             link = getattr(self.server, 'executor_link', None)
             state = link.status() if link and http_status == 400 else None
             result.update(agv_feedback.describe(error, state))
         return self.reply(http_status, result)
+
+    def _dev_gateway_ready(self):
+        link = self.server.executor_link
+        client = getattr(link, 'client', None)
+        path = getattr(client, 'key_path', None)
+        return bool(getattr(client, 'tls', None) and getattr(client, 'key', None)
+                    and (path is None or path.is_file()))
+
+    def _dev_action(self, body):
+        enrollment = self.operator_enrollment()
+        if not self.operator_key_required or not enrollment:
+            raise PermissionError('Enroll this browser with the operator key.')
+        if not self._dev_gateway_ready():
+            raise PermissionError('Check the gateway key and the IPC certificate.')
+        link = self.server.executor_link
+        if set(body) == {'reset', 'nonce'}:
+            if body['reset'] == 'pause' and link.status().get('stop_unconfirmed') is not False:
+                raise PermissionError('Wait for Stop confirmation.')
+            if body['reset'] == 'review':
+                return self.reply(200, link.dev_review(body))
+        elif set(body) not in ({'joints', 'nonce', 'station'}, {'dev_home'}, {'beep_muted'}, {'stop_limits'}):
+            raise ValueError('Check the Dev mode request.')
+        return self.reply(200, link.client('dev-pose-bypass', body))
 
     def _executor_action(self, body):
         link = self.server.executor_link
@@ -407,10 +475,16 @@ class Handler(calibration_server.Handler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path.startswith('/station3/'):
+            return self.server.station.serve(self)
+        self.stage_attempted = False
         if not self.authorized(token=not self.operator_key_required):
             return self._reply_action_error(path, 403, 'Request is not authorized.')
         if path == '/operator-key':
             return self.enroll_operator()
+        if self.server.station.path and path not in (
+                '/api/calibration-stage', '/api/agv', '/api/agv-bluetooth', '/api/dev-pose-bypass', '/api/ur-power'):
+            return self.reply(404, {'error': 'Not found.'})
         try:
             if self.headers.get_content_type() != 'application/json':
                 raise ValueError('Send application/json.')
@@ -419,11 +493,35 @@ class Handler(calibration_server.Handler):
             body = json.loads(self._body, parse_constant=number, parse_float=number)
             if not isinstance(body, dict):
                 raise ValueError('Send a JSON object.')
+            if path == '/api/dev-pose-bypass':
+                return self._dev_action(body)
             action, command = body.get('action'), body.get('command')
             stop = (path == '/api/agv' and (action, command) == ('send', 'stop') or
                     action == 'stop' and path in adapter.STOP_ROUTES)
             if self.operator_key_required and not stop and not self.operator_has_key():
                 raise PermissionError('Enroll this browser with the saved operator key to make changes.')
+            if path == '/api/ur-power':
+                if self.server.executor_link is None:
+                    raise OSError('The IPC job gateway is unavailable.')
+                return self.reply(200, self.server.executor_link.client('ur-power', body))
+            if path == '/api/calibration-stage':
+                client, ident = self.server.stages, body['job_id']
+                if not client or not self.operator_has_key():
+                    raise PermissionError('Check enrollment and the stage client.')
+                with self.server.stage_lock:
+                    try:
+                        if action == 'start':
+                            self.stage_attempted = True
+                            job = client.start(ident, body['params'])
+                        elif action == 'reply':
+                            job = client.reply(ident, body['prompt'], body['value'])
+                        elif action == 'poll':
+                            job = client.poll(ident)
+                        else:
+                            raise ValueError('Select a stage command.')
+                    except RuntimeError as exc:
+                        raise ValueError(str(exc)) from exc
+                return self.reply(200, job)
             if path == '/api/agv-bluetooth':
                 link = self.server.executor_link
                 if (link and (action == 'recover' or action == 'write' and body.get('field') == SPEED)
@@ -468,7 +566,7 @@ class Handler(calibration_server.Handler):
                     if result is not None:
                         return dict(link.status(), operator_action=result)
                     return None
-                recovery_actions = ('acknowledge_station', 'operator_check')
+                recovery_actions = ('operator_check',)
                 required = (command in ('call_station', 'resume') or action in ('claim_owner', 'low_battery_override',
                             'staff_stop', 'wired_speed', 'take_back_control', 'reset_ack', 'clear_stop')
                             or (action == 'arm' and body.get('armed') is True))
@@ -530,6 +628,7 @@ def main():
         operator_key = Path(args.executor_token_file).read_text().strip()
         executor_client = client_type(args.executor_port, operator_key,
                                       host=address, certificate=args.executor_cert_file)
+        executor_client.key_path = Path(args.executor_token_file)
         if args.executor_cert_file:
             executor_stop_client = _executor_stop_client(args.data_dir, executor_client)
     with Server(args.port, args.data_dir, executor_client=executor_client, executor_stop_client=executor_stop_client,

@@ -22,7 +22,8 @@ LOOPBACK = str(IPv4Address(INADDR_LOOPBACK))
 
 CONTROLS = {'connect', 'disconnect', 'status_read', 'arm', 'disarm', 'submit', 'reply', 'heartbeat',
             'stop', 'hold', 'operator_check', 'claim', 'release', 'raw', 'raw/undo', 'low_battery_override', 'staff_stop',
-            'bms-sample', 'wired_speed', 'take_back_control', 'reset_ack', 'clear_stop', 'bluetooth_speed'}
+            'bms-sample', 'wired_speed', 'take_back_control', 'reset_ack', 'clear_stop', 'bluetooth_speed',
+            'ur-power'}
 
 
 def _reply_fields(value, **fields):
@@ -63,7 +64,7 @@ def stop_corroborated(status, report):
     current = status.get('stop') or {}
     generation = status.get('stop_generation')
     device = status.get('device') or {}
-    if not stop_proof_compatible(status):
+    if not stop_proof_compatible(status) or status.get('robot_stop_uncertain', False) is not False:
         return False
     if not (report.get('confirmed') is True and report.get('received') is True
             and current.get('confirmed') is True and current.get('received') is True
@@ -100,14 +101,14 @@ def stop_corroborated(status, report):
                        for key, value in stop_binding(current).items())):
             return False
         if (proof == 'staffed' and evidence.get('operator') == operator
-                and (operator == 'Dev console' or name == 'agv' and operator == 'IPC panel')):
+                and (operator == 'Dev console' or name == 'agv' and operator in ('IPC panel', 'IPC automatic'))):
             continue
         if (device_proof.get('halt_attempted') is not True
                 or not all(finite(evidence.get(key)) for key in ('halt_monotonic', 'observed_monotonic'))
                 or not 0 <= evidence['halt_monotonic'] < evidence['observed_monotonic']):
             return False
     if proof == 'staffed':
-        return (not covered and device.get('armed') is False and operator in ('Dev console', 'IPC panel')
+        return (not covered and device.get('armed') is False and operator in ('Dev console', 'IPC panel', 'IPC automatic')
                 and report.get('stop_proof') == 'staffed' and report.get('operator') == operator
                 and stop_binding(report) == stop_binding(current))
     if proof == 'feedback':
@@ -240,6 +241,8 @@ def _validate_reply(operation, value):
     elif operation == 'heartbeat':
         _reply_fields(value, lease_valid=(bool,), boot=(str,))
     elif operation == 'ur-power':
+        if not value:
+            return
         _reply_fields(value, reachable=(bool,), mode=(str, empty), program_state=(str, empty))
         if 'block' in value:
             _reply_fields(value, block=(str,))
@@ -363,6 +366,8 @@ def legacy_display_status(value, boot):
 
 
 def _validate_reply_identity(operation, request, reply):
+    if operation == 'ur-power' and not request and not reply:
+        raise ValueError('The UR10e status is empty.')
     if 'boot' in request and 'boot' in reply and request['boot'] != reply['boot']:
         raise ValueError('Executor response boot does not match the request.')
     if operation == 'stop' and 'stop_id' in request and request['stop_id'] != reply['stop_id']:
@@ -429,14 +434,16 @@ class Client(JobClient):
         headers = {'Authorization': 'Bearer ' + self.key}
         if self.owner_id is not None:
             headers['X-Client-Owner'] = self.owner_id
-        method = 'GET' if operation in READS or operation == 'ur-power' else 'POST'
+        method = 'GET' if operation in READS or operation == 'ur-power' and not body else 'POST'
         payload = None
         if method == 'POST':
             payload = json.dumps(body or {}, allow_nan=False)
             headers['Content-Type'] = 'application/json'
         elif body:
             path += '?' + urlencode(body)
-        timeout = {'status_read': 5, 'wired_speed': 17, 'reset_ack': 17, 'bluetooth_speed': 12, 'ur-power': 2}.get(operation, .8)
+        writes = {'submit', 'arm', 'disarm', 'connect', 'claim', 'release', 'reply', 'operator_check',
+                  'staff_stop', 'take_back_control', 'reset_ack', 'clear_stop', 'low_battery_override'}
+        timeout = 5 if operation in writes else {'status_read': 5, 'wired_speed': 17, 'bluetooth_speed': 12, 'ur-power': 15 if body else 2}.get(operation, .8)
         conn = (HTTPSConnection(self.host, self.port, timeout=timeout, context=self.tls) if self.tls is not None
                 else HTTPConnection(self.host, self.port, timeout=timeout))
         try:

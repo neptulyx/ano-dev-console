@@ -15,7 +15,7 @@ a {
 
 .layout-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 20rem;
+  grid-template-columns: minmax(0, 1fr) var(--layout-side);
   grid-template-areas: "page controls";
 }
 
@@ -71,8 +71,8 @@ a {
 #operator-more .p-menu-item-link[aria-current="page"] { font-weight: 750; }
 
 @media (width > 56.25rem) {
-  .layout-topbar-nav > nav { margin-inline-end: clamp(0px, calc(100vw - 53rem), 21rem); }
-  #operator-more { left: auto !important; right: calc(20rem + var(--layout-gutter) + 1rem); }
+  .layout-topbar-nav > nav { margin-inline-end: clamp(0px, calc(100vw - 53rem), calc(var(--layout-side) + 1rem)); }
+  #operator-more { left: auto !important; right: calc(var(--layout-side) + var(--layout-gutter) + 1rem); }
 }
 
 .layout-nav-content a[aria-current="page"] {

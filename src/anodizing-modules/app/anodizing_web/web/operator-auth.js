@@ -3,13 +3,39 @@
   const modulePage = ['/calibration', '/teaching', '/pick-place'].includes(location.pathname);
   const editorPage = location.pathname === '/preview/tool-envelope.html';
   const nativeFetch = modulePage || editorPage ? window.fetch.bind(window) : (...args) => fetch(...args);
-  window.operatorFetch = (path, options = {}) => {
+  let stationEnrollment;
+  window.operatorFetch = async (path, options = {}) => {
     let enrollment;
-    try { enrollment = sessionStorage.getItem(storageKey); } catch {}
+    try {
+      enrollment = localStorage.getItem(storageKey);
+      if (enrollment && Number(enrollment.split('.')[0]) * 1000 <= Date.now()) {
+        localStorage.removeItem(storageKey);
+        enrollment = null;
+      }
+    } catch {}
+    const station = typeof path === 'string' && path.startsWith('/station3/');
+    if (!enrollment || (stationEnrollment && Number(stationEnrollment.split('.')[0]) * 1000 <= Date.now())) {
+      stationEnrollment = null;
+    }
+    // Keep this tab's station token usable for Stop when another tab enrolls.
+    if (station && stationEnrollment && path !== '/station3/api/settings') enrollment = stationEnrollment;
     if (enrollment && new URL(path, location.href).origin === location.origin) {
       const headers = new Headers(options.headers);
       headers.set('X-Operator-Enrollment', enrollment);
-      return nativeFetch(path, { ...options, headers, redirect: 'error' });
+      const response = await nativeFetch(path, { ...options, headers, redirect: 'error' });
+      if (path === '/station3/api/settings' && response.ok) stationEnrollment = enrollment;
+      if (station && response.status === 403 && stationEnrollment === enrollment) stationEnrollment = null;
+      if (path === '/api/operator-auth') {
+        try {
+          const auth = response.ok ? await response.clone().json() : null;
+          if ((response.status === 403 || (auth?.required === true && auth.authorized === false)) &&
+              localStorage.getItem(storageKey) === enrollment) {
+            stationEnrollment = null;
+            localStorage.removeItem(storageKey);
+          }
+        } catch {}
+      }
+      return response;
     }
     return nativeFetch(path, options);
   };
@@ -155,8 +181,9 @@
         status.textContent = result.error;
         return;
       }
-      sessionStorage.setItem(storageKey, result.enrollment);
-      location.replace('/dev/');
+      localStorage.setItem(storageKey, result.enrollment);
+      const tab = /^#\/(calibration|teaching|pick-place)$/.test(location.hash) ? location.hash : '';
+      location.replace('/dev/' + tab);
     } catch {
       status.textContent = 'Enrollment unavailable. Check the browser and try again.';
     }

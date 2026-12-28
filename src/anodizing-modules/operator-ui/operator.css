@@ -3,6 +3,7 @@ html:root {
   accent-color: var(--p-operator-action);
   --operator-header-height: 49px;
   --operator-controls-height: 0px;
+  --layout-side: clamp(20rem, 23vw, 28rem);
   --layout-gutter: clamp(.75rem, 2vw, 2rem);
   font: 16px/1.48 system-ui, sans-serif;
   color: var(--p-operator-text);
@@ -69,6 +70,25 @@ button.p-button[aria-current="true"] { box-shadow: inset 0 0 0 2px currentColor;
   max-height: calc(100dvh - var(--operator-header-height) - 1.5rem);
 }
 .stop-strip .control, .stop-strip #agv-stop { width: 100%; }
+.status-row { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .6rem; }
+.status-row .status-toggle { margin-inline-start: auto; padding: .15rem .35rem; }
+.status-details p { margin-block: 0 .2rem; }
+.stop-bar #agv-alarms .p-message { --p-message-content-padding: .3rem .6rem; }
+.stop-bar :is(#agv-alarms, .ownership-card, .side-panel) p { margin-block: 0 .35rem; }
+.owner-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: .35rem; }
+.side-panel .teacher-snapshot { margin: .35rem 0; }
+@media (min-width: 56.26rem) {
+  /* The image takes the free height of the column. The text keeps its full height. The column scrolls only if the text alone is too high. */
+  .stop-bar:has(.teacher-snapshot img) { height: calc(100dvh - var(--operator-header-height) - 1.5rem); }
+  .stop-bar .controls-scroll, .side-panel, .side-panel :has(.teacher-snapshot img), .side-panel .teacher-snapshot {
+    display: flex; flex-direction: column;
+  }
+  .stop-bar .controls-scroll > *, .side-panel > *, .side-panel :has(.teacher-snapshot img) > *, .side-panel .teacher-snapshot > * { flex: none; }
+  .stop-bar .controls-scroll:has(.teacher-snapshot img), .stop-bar .controls-scroll > .side-panel:has(.teacher-snapshot img),
+  .side-panel :has(.teacher-snapshot img), .side-panel .teacher-snapshot:has(img) { flex: 1 1 auto; }
+  .side-panel .teacher-snapshot img { flex: 1 1 6rem; width: 100%; min-height: 6rem; max-height: 22rem; object-fit: contain; }
+}
+.details-panel { display: grid; gap: .5rem; margin-block: .75rem; }
 .stop-strip .control > span, .toolbar-description {
   position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%);
 }
@@ -170,6 +190,7 @@ button.p-button[aria-current="true"] { box-shadow: inset 0 0 0 2px currentColor;
 .control > .p-button { max-width: 100%; }
 .control > small:empty, .control > span:empty, #agv-armed-outcome:empty, #agv-armed-why:empty, #agv-record-note:empty { display: none; }
 .control small, .control > span { max-width: 17rem; }
+.stop-bar .control small { max-width: none; }
 .field-row { align-items: end; }
 .field-row > label { flex: 1 1 11rem; min-width: 0; max-width: 100%; }
 .port-picker > label { flex: 1 1 12rem; }
@@ -308,7 +329,6 @@ button.p-button[aria-current="true"] { box-shadow: inset 0 0 0 2px currentColor;
 .calibration-fields label, .calibration-details label { display: grid; gap: 0.25rem; min-width: 0; }
 .calibration-fields :is(input, .p-select), .calibration-details input { min-height: 44px; width: 100%; }
 .calibration-checks { margin-block: 0.75rem; }
-.calibration-tool iframe { border: 0; width: 100%; min-height: 38rem; }
 .calibration-prompt { white-space: pre-wrap; }
 
 .workflow-page {
@@ -339,6 +359,8 @@ button.p-button[aria-current="true"] { box-shadow: inset 0 0 0 2px currentColor;
   line-height: 1.25;
   font-weight: 650;
 }
+.workflow-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.workflow-bar p { margin: 0; }
 .workflow-reason { color: var(--p-operator-muted); }
 
 .ui-ids-overlay {
@@ -366,3 +388,14 @@ button.p-button[aria-current="true"] { box-shadow: inset 0 0 0 2px currentColor;
 .p-datatable-column-title { overflow-wrap: anywhere; }
 .p-datatable :is(.p-datatable-paginator-bottom, .p-datatable-footer) { border-bottom-width: 0; }
 @media (width < 48rem) { .p-datatable .p-paginator { flex-wrap: wrap; } }
+
+.station-stops:empty, .station-page:empty { display: none; }
+.station-stops { overflow-y: auto; max-height: 32dvh; }
+.station-stops .stop-bar { position: static; margin: 0; padding: 0; }
+.station-page label:has(> .path-box) { grid-column: 1 / -1; }
+.station-page .field-row > label:has(> .path-box) { flex-basis: 100%; }
+.station-page textarea.path-field { width: 100%; resize: none; overflow-wrap: anywhere; white-space: pre-wrap; }
+.station-page .path-box { position: relative; display: block; }
+.station-page textarea.path-field.short { overflow: hidden; white-space: nowrap; color: transparent; }
+.station-page textarea.path-field.short::placeholder { color: var(--p-textarea-placeholder-color); }
+.station-page .path-name { position: absolute; inset: 0; padding: var(--p-textarea-padding-y) var(--p-textarea-padding-x); border: 1px solid transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; pointer-events: none; }

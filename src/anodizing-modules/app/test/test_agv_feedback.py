@@ -91,7 +91,7 @@ def test_unknown_code_is_visible_with_technician_guidance():
     for error in ('future_ipc_code', 'bluetooth_calibration'):
         assert agv_feedback.describe(error) == {
             'code': error, 'message': f'Reason reported: {error}.',
-            'hint': 'Tell the technician.',
+            'hint': 'Check the log.',
         }
 
 
@@ -101,6 +101,27 @@ def test_managed_wire_loss_points_to_fresh_feedback_and_operator_check():
     assert feedback['code'] == 'wired_feedback_lost'
     assert 'IPC lost fresh wired AGV feedback' in feedback['message']
     assert 'Operator check' in feedback['hint']
+
+
+@pytest.mark.parametrize(('error', 'code', 'message'), [
+    ('The module owner or lease changed. Review the AGV page.', 'wired_action_changed',
+     'The module owner or lease changed. Review the AGV page.'),
+    ('Check the loop lease and idle state.', 'loop_review', 'Check the loop lease and idle state.'),
+    ('The controller lease or staffed Stop approval expired.', 'lease_unavailable',
+     'The controller lease or staffed Stop approval expired.'),
+    ('The hold or lease changed. Check status.', 'stop_changed', 'The hold or lease changed. Check status.'),
+    ('The executor control lease is unavailable.', 'lease_unavailable',
+     'The IPC cannot give you a lease.'),
+    ('The module owner or lease changed. Confirm and Arm again.', 'owner_changed',
+     'The module owner or lease changed. Confirm and Arm again.'),
+    ('Stop or lease expiry cancelled the reviewed Arm generation.', 'stop_changed',
+     'Stop, Pause, Disarm or lease expiry cancelled the previous review.'),
+])
+def test_arm_refusal_uses_lease(error, code, message):
+    feedback = agv_feedback.describe(error)
+    assert feedback['code'] == code
+    assert feedback['message'] == message
+    assert feedback['hint']
 
 
 @pytest.mark.parametrize(('error', 'code', 'values'), [

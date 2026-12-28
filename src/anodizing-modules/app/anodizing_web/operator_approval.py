@@ -83,6 +83,7 @@ def _signature(key, envelope, nonce, enrollment, expires, operation):
     values = [envelope[name] for name in fields]
     if operation == 'staff_stop' and 'robot_observed_stopped' in envelope:
         values.append(envelope['robot_observed_stopped'])
+    if 'dev_reset' in envelope: values.append(envelope['dev_reset'])
     message = json.dumps([operation, nonce, enrollment, expires, *values],
                          allow_nan=False, separators=(',', ':')).encode()
     return hmac.digest(key, message, 'sha256').hex()

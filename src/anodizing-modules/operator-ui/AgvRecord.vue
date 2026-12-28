@@ -41,6 +41,7 @@ const raw = computed(() => agv.journal.log.slice(-30).reverse());
 const commands = computed(() => Object.values(agv.journal.commands).slice(-30).reverse());
 
 function confirmReset(event) {
+  if (agv.state.dev_mode === true && !agv.stale && agv.state.executor_reachable && agv.state.ipc_status_age_s + agv.sampleElapsed < 3) return agv.newRecord();
   confirm.require({
     target: event.currentTarget,
     header: 'Start a new test session',

@@ -6,10 +6,10 @@ from sys import byteorder
 
 
 WIFI_STUCK_STATUS = Path('/run/katana-line-wifi/stuck')
+CABLE_HINT = 'Check the network cable at Katana and at the line switch. If the link is still lost after 1 minute, restart Katana.'
 HINTS = {
-    'adapter_stuck': 'Katana line Wi-Fi is stuck. Reboot Katana.',
-    'adapter_no_link': ("Katana's line Wi-Fi has no link. Unplug the USB Wi-Fi dongle and plug it back in. "
-                        "If the link is still lost after 1 minute, reboot Katana."),
+    'adapter_stuck': CABLE_HINT,
+    'adapter_no_link': CABLE_HINT,
     'executor_not_answering': 'The IPC on the AGV is not answering. Check that the AGV is powered on.',
 }
 

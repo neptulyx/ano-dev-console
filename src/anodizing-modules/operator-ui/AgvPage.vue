@@ -24,10 +24,12 @@ import StateIcon from './StateIcon.vue';
 import AgvRecord from './AgvRecord.vue';
 import AgvBluetooth from './AgvBluetooth.vue';
 import AgvBatteryHistory from './AgvBatteryHistory.vue';
+import PowerCard from './PowerCard.vue';
+import Unblock from './Unblock.vue';
 import { request, simulationEnabled } from './api';
 import { commandNumber } from './commandNumber';
 import { usePageTab } from './usePageTab';
-import { batteryMeter } from '../app/anodizing_web/agv_assets/indicators.mjs';
+import { batteryMeter, obstacleReported, pausedCallTarget } from '../app/anodizing_web/agv_assets/indicators.mjs';
 import { learnedRange, ownerLabel, stationReport, teachStations } from './agvFeedback';
 import {
   faultText, fieldLabels, linkQualityText, localTime, modes, motionText, speedText, stationCallRequired,
@@ -39,24 +41,6 @@ const { agv, linkLost } = defineProps({
   linkLost: Boolean,
 });
 const tab = usePageTab('agv', ['overview', 'stations', 'connection', 'speed', 'bluetooth', 'details']);
-const urState = ref(null);
-watch(tab, (value, _, onCleanup) => {
-  if (value !== 'details') return;
-  let active = true;
-  let timer;
-  async function refreshUrStatus() {
-    const state = await request('/api/ur-power', null, 3000).catch(() => null);
-    if (!active) return;
-    urState.value = state;
-    timer = setTimeout(refreshUrStatus, 1500);
-  }
-  onCleanup(() => {
-    active = false;
-    clearTimeout(timer);
-    urState.value = null;
-  });
-  void refreshUrStatus();
-}, { immediate: true });
 const bluetoothWarning = ref(false);
 watch(tab, value => { if (value !== 'bluetooth') bluetoothWarning.value = false; });
 const status = computed(() => agv.freshReport);
@@ -117,6 +101,8 @@ function requestStation(station, control = 'call_station') {
   if (!agv.manualTravel) return agv.send('call_station', control, station);
   if (agv.commandReason('call_station', station)) return;
   confirmation.value = { station, control };
+  if (agv.state.dev_mode === true && agv.state.dev_review) confirmation.value.review = agv.state.dev_review;
+  else if (typeof agv.state.dev_mode === 'boolean' && agv.state.executor_reachable && agv.state.ipc_status_age_s + agv.sampleElapsed < 3) return confirmStation();
   nextTick(() => confirmationHeading.value?.focus());
 }
 
@@ -126,6 +112,15 @@ function stepEntry(field, direction) {
   if (Number.isFinite(value)) agv.form[field] = String(Math.max(0, value + direction));
 }
 
+const moveError = ref('');
+async function approveMove({ review, station, control }) {
+  confirmation.value = null;
+  moveError.value = '';
+  const reply = await request('/api/dev-pose-bypass', { ...review, station }).catch(error => ({ message: error.operatorMessage || error.message }));
+  if (reply?.approved === true && station && agv.manualTravel && agv.state.dev_mode === true) return agv.send('call_station', control, station, false, { id: review.nonce, station, confirmed_at: Date.now() / 1000 });
+  if (reply?.approved !== true) moveError.value = reply?.reason || reply?.message || reply?.error || 'The IPC did not confirm the move. Check the status.';
+  return agv.refreshPorts();
+}
 function confirmStation() {
   const request = confirmation.value;
   if (!request || !agv.manualTravel || confirmedStationReason.value) return;
@@ -137,43 +132,163 @@ function confirmStation() {
 }
 
 const evidenceFaults = computed(() => Object.values(agv.state.evidence_faults ?? {}));
+const ipc = computed(() => {
+  const s = agv.state, h = s.homing, r = agv.recoveryReport, p = s.display_pattern, remote = s.hand_remote;
+  const pending = s.stop_latched && s.executor_stop?.confirmed !== true, check = s.recovery_required || s.operator_check;
+  const online = s.executor_reachable === true && s.executor_control_compatible === true && !agv.serviceError && !s.error;
+  const fresh = online && !s.wired_link_down && r && agv.age < (s.feedback_active_limit_s ?? 3) && s.ipc_status_age_s + agv.sampleElapsed < 3;
+  const still = fresh && r.stopped === true && r.actual_speed_m_h === 0 && !s.manual_move?.active;
+  const technician = s.operator_check?.technician || evidenceFaults.value.length, urStop = s.executor_stop?.trigger?.client === 'ur10e-rtde';
+  const obstacle = obstacleReported(r), fault = !!r?.fault_code, local = r?.command_stop;
+  const safe = still && s.armed === false && !fault && !obstacle && !technician && !s.quality_alarm && !check && !s.executor_job;
+  const atStation = still && r.station_arrival === true && r.current_station === r.target_station && r.current_station <= maximum.value;
+  const paused = still && r.paused, target = paused && pausedCallTarget(r), resume = s.panel?.action === 'resume';
+  const charge = !(r?.battery_percent >= (agv.lowBatteryRemaining ? 5 : Math.max(5, s.battery_floor ?? 20)) && r.battery_percent <= 100);
+  const ready = still && p && remote?.ready === true && remote.reason === null && !paused && !local && !fault && !obstacle &&
+    !agv.stopStarting && !agv.unconfirmedStopId && !s.executor_stop_delivery && !pending && !technician && !s.executor_job &&
+    (s.position_lost ? h?.step === 'search' && (!s.stop_unconfirmed || s.stop_latched && s.executor_stop?.confirmed) : !stopUnconfirmed.value);
+  const stay = 'Stay clear.', call = 'Look at the AGV and the arm.', review = 'Look at the AGV, the arm and the item. Then press Unblock.';
+  const panel = fresh && !h && !local && !s.panel?.action && s.panel?.reason;
+  if (pending && (!h || urStop)) return { title: urStop ? 'UR10e Stop' : 'Stop', instruction: stay, panel, line: 'Hand remote blocked: ' + stay };
+  const reason = fresh && typeof remote?.reason === 'string' && remote.reason || 'Wait for current IPC status.';
+  const [title, instruction, home] = (h && !fresh ? ['AGV link lost', 'Raise your hand to tell the spotter to stop.'] :
+    !online || !s.connected || s.wired_link_down ? ['Offline', stay] : !fresh ? ['Stale', stay] :
+    p === 'obstacle' && obstacle && !s.stop_latched && !local && !technician && !fault ? ['Obstacle', 'Stay clear. The AGV can move.'] :
+    h && (still || h.step === 'watch') ? [h.title, h.instruction, h] :
+    !still ? [s.position_lost || local ? 'Stop' : r.stopped === false || r.actual_speed_m_h || s.manual_move?.active || p === 'moving' ? 'Moving' : 'Waiting', stay] :
+    technician ? ['Fault', 'Check the saved records.'] : local ? ['Stop', call] :
+    (s.stop_latched ? check : p === 'recovery' || check && !fault && !obstacle && !s.quality_alarm) ? [s.stop_latched ? 'Stop' : 'Held', review] :
+    s.stop_latched && safe && paused && !atStation && !(target && r.current_station !== r.target_station) ? ['Stop', 'Check the target.'] :
+    s.stop_latched && !(safe && s.executor_stop?.confirmed) || s.position_lost ? ['Stop', call] :
+    fault || obstacle || s.quality_alarm || p === 'alarm' ? ['Fault', call] :
+    paused && !atStation && resume && s.lease_remaining_s > agv.sampleElapsed ? ['Paused', 'Hold Resume to continue.'] :
+    paused && !atStation ? ['Paused', target && r.current_station !== target ? charge ? 'Charge the AGV.' : `The AGV waits on the way to station ${target}.` : call] :
+    p === 'paused' ? ['Job failed', 'Check the arm and the item.'] :
+    p === 'moving' ? [still ? 'Starting' : 'Moving', still ? 'Stay clear. The AGV can move.' : stay] : p === 'armed' ? ['Armed', stay] :
+    p === 'ready' ? ['Ready', safe && batteryMeter(s, r).tone === 'red' ? 'Charge the AGV.' : 'Keep the track clear.'] : ['Waiting', 'Wait for status.']);
+  return { title, instruction, home, panel: title === 'Paused' && (resume && s.lease_remaining_s <= agv.sampleElapsed ? 'Lease expired.' : panel),
+    line: ready ? 'Hand remote: ready' : 'Hand remote blocked: ' + (fresh && h && !home ? stay : reason) };
+});
+const homePending = ref(false), homeError = ref('');
+const devHome = computed(() => {
+  const s = agv.state;
+  if (s.dev_mode === true && s.position_lost && s.executor_reachable && !agv.serviceError &&
+      s.ipc_status_age_s + agv.sampleElapsed < 3) return s.homing?.dev_home;
+});
+const homeOffer = computed(() => ipc.value.home && !agv.stopStarting && !agv.unconfirmedStopId &&
+  !agv.state.executor_stop_delivery && !agv.operatorReadOnly && devHome.value?.offer);
+const showBeep = computed(() => agv.state.dev_mode === true && typeof agv.state.beep_muted === 'boolean' &&
+  agv.state.executor_reachable && !agv.serviceError && agv.state.ipc_status_age_s + agv.sampleElapsed < 3);
+const beepPending = ref(false), beepError = ref('');
+async function toggleBeep() {
+  if (beepPending.value || !showBeep.value) return;
+  beepPending.value = true;
+  beepError.value = '';
+  try {
+    await request('/api/dev-pose-bypass', { beep_muted: !agv.state.beep_muted });
+    await agv.refreshPorts();
+  } catch (error) {
+    beepError.value = error.status ? error.message : 'Check the IPC status.';
+  } finally {
+    beepPending.value = false;
+  }
+}
+async function confirmDevHome() {
+  if (!homeOffer.value || homePending.value || agv.busy) return;
+  homePending.value = true;
+  homeError.value = '';
+  try {
+    const reply = await request('/api/dev-pose-bypass', { dev_home: homeOffer.value });
+    if (reply?.approved !== true) homeError.value = 'Check the station on the IPC.';
+  } catch (error) {
+    homeError.value = error.status ? error.message : 'Check the station on the IPC.';
+  } finally {
+    homePending.value = false;
+  }
+}
 const operatorCheck = computed(() => {
+  if (agv.managedLink && agv.state.position_lost && ipc.value.home?.step !== 'review_job') return null;
   const check = agv.state.operator_check;
   return check && (check.technician || (!agv.state.programme_motion_block && check.run_id == null)) ? check : null;
 });
 const checkReview = ref(null);
 const checkHeading = ref(null);
-const unsure = ref(false);
 const checkSuccess = ref('');
-const staffReview = ref(null);
-const staffHeading = ref(null);
+const robotRequired = computed(() => agv.state.executor_stop?.devices?.robot?.required === true);
+const holdReview = ref(null), holdResult = ref(''), holds = computed(previous => {
+  const s = agv.state, list = s.dev_mode === true && s.dev_holds ? s.dev_holds : { items: [], events: [] };
+  const technician = s.operator_check?.technician;
+  const items = [...list.items], local = (id, cause, remedy) => cause && items.push(
+    { id, cause, remedy, path: { console_stop: 'Soft · Unconfirmed Stop', console_visit: 'Soft · Manual visit',
+      console_check: technician ? 'Hard · Check the records' : 'Operator check · See IPC holds for severity', console_bluetooth: 'Hard · Bluetooth blocked',
+      console_link: 'Hard · IPC link lost' }[id], reset: null,
+      since: previous?.items.find(i => i.id === id && i.cause === cause)?.since ?? 'First seen ' + new Date().toISOString() });
+  local('console_stop', s.stop_unconfirmed && 'Stop unconfirmed', 'Check the Stop receipt.');
+  local('console_visit', s.manual_visit?.id, technician ? 'Check the saved records.' : 'Complete the visit or use Operator check.');
+  local('console_check', s.operator_check?.reason, technician ? 'Check the saved records.' : 'Use Operator check. Repair storage faults first.');
+  local('console_bluetooth', s.bluetooth_block, 'Complete the Bluetooth review.');
+  local('console_link', (s.executor_link || list.nonce) && !s.executor_reachable && 'IPC link lost', 'Restore the link. Check the current readings.');
+  return items.length || list.nonce ? { ...list, items } : undefined;
+});
+function resetLabel(item) {
+  const target = item.cause?.match(/station (\d+)/i)?.[1];
+  return ({
+    pause: target ? 'Release Pause · Move to station ' + target : 'Release Pause · The AGV can move',
+    receipts: 'Mark Stop receipts reviewed', homing: 'Discard the old home arrival',
+    staff_stop: 'Confirm both devices stopped', clear_stop: 'Clear Stop · Keep the AGV disarmed',
+    take_back_control: 'Disarm and release module control', review: item.reset,
+  })[item.id] || item.reset;
+}
+function nextCheck(item) {
+  if (item.id === 'review' && agv.state.operator_check?.technician) return item.remedy;
+  if (item.id === 'pause' && stopUnconfirmed.value) return 'The Stop is unconfirmed. Check both devices.';
+  return ({
+    pause: 'Check the Stop receipts and the target station. Check that the AGV is stationary.',
+    receipts: 'Check that the AGV is stationary and disarmed. Check the Stop proof.',
+    laser_blocked: 'Check the laser signal.', clear_stop: 'Check the Stop proof from AGV feedback.',
+    homing: 'Check the Stop confirmation.', review: 'Check the item location and the saved records.',
+    robot_stop: 'Check the robot Stop proof.',
+  })[item.id] || item.remedy;
+}
+watch([() => holds.value?.nonce, () => agv.haltRevision, () => !!agv.state.stop_unconfirmed && holdReview.value?.id === 'pause'], () => { holdReview.value = null; }, { flush: 'sync' });
+async function copyHolds({ items, events }) {
+  try { await navigator.clipboard.writeText(JSON.stringify({ items, events: events.slice(-20) }, null, 2)); holdResult.value = 'Details copied.'; }
+  catch { holdResult.value = 'Cannot copy the details. Check clipboard access.'; }
+}
+function reviewHold(item) {
+  holdReview.value = item;
+  if (agv.state.dev_mode === true && !agv.stale && !['staff_stop', 'pause'].includes(item.id)) void resetHold(); // Release Pause can move the AGV.
+}
+async function resetHold() {
+  const action = holdReview.value?.id, nonce = holds.value?.nonce, ticket = staffTicket.value, s = agv.state;
+  holdReview.value = null; holdResult.value = '';
+  if (!action || !nonce || agv.stopStarting || agv.busy || !s.executor_reachable || !(s.ipc_status_age_s + agv.sampleElapsed < 3))
+    return holdResult.value = 'Wait for current IPC status.';
+  if (action === 'staff_stop' && !ticket) return holdResult.value = 'Check the current Stop ticket.';
+  if (['staff_stop', 'clear_stop', 'take_back_control'].includes(action)) return agv.post({
+    action, dev_reset: nonce, confirmed: true, operator: 'Dev console', ...(action === 'take_back_control' && { module_lease_id: s.module_lease_id }),
+    ...(action === 'staff_stop' && { stop_id: ticket.stop_id, ticket_generation: ticket.generation, robot_observed_stopped: true }) }, 'hold-reset');
+  const reply = await request('/api/dev-pose-bypass', { reset: action, nonce }).catch(error => ({ error: error.status && error.message }));
+  holdResult.value = reply?.approved === true ? 'The IPC accepted the reset.'
+    : reply?.error ? `Reset refused. ${reply.error}` : 'Reset unconfirmed. Check the IPC status.';
+}
 const stopUnconfirmed = computed(() => agv.stopStarting || agv.state.stop_unconfirmed || agv.state.executor_stop?.confirmed === false);
 const staffTicket = computed(() => {
   const { state } = agv;
   return !agv.operatorReadOnly && state.staff_stop_available && state.executor_reachable &&
+    (!agv.managedLink || !agv.serviceError && state.ipc_status_age_s + agv.sampleElapsed < 3 && state.executor_stop?.confirmed === false) &&
     state.executor_session && state.armed === false && !state.arming && !state.executor_job &&
     !agv.stopStarting && stopUnconfirmed.value ? state.staff_stop_ticket : null;
 });
-watch([() => agv.haltRevision, () => agv.state.executor_boot, () => agv.state.executor_session,
-  () => agv.state.stop_generation, () => agv.state.connection_id, () => staffTicket.value?.stop_id,
-  () => staffTicket.value?.generation], () => { staffReview.value = null; }, { flush: 'sync' });
-
-function reviewStaffStop() {
-  if (!staffTicket.value || agv.busy) return;
-  const { state } = agv;
-  staffReview.value = {
-    stop_id: staffTicket.value.stop_id, ticket_generation: staffTicket.value.generation,
-    connection_id: state.connection_id, executor_boot: state.executor_boot,
-    executor_session: state.executor_session, stop_generation: state.stop_generation,
-  };
-  nextTick(() => staffHeading.value?.focus());
-}
-
-function confirmStaffStop() {
-  const review = staffReview.value;
-  staffReview.value = null;
-  if (!review || !staffTicket.value || agv.busy) return;
-  void agv.post({ ...review, action: 'staff_stop', confirmed: true }, 'staff-stop');
+// One press: confirm the Stop that the person sees, then end the check at the reported location. It does not Arm or move.
+async function unblock() {
+  const ticket = staffTicket.value, { state, haltRevision: halt } = agv;
+  if (!ticket || agv.busy) return;
+  if (!await agv.post({ action: 'staff_stop', confirmed: true, ...(robotRequired.value ? { robot_observed_stopped: true } : {}),
+    stop_id: ticket.stop_id, ticket_generation: ticket.generation, connection_id: state.connection_id, executor_boot: state.executor_boot,
+    executor_session: state.executor_session, stop_generation: state.stop_generation }, 'staff-stop')) return;
+  for (let i = 0; i < 25 && !(checkLocation.value && !checkBlocked.value); i++) await new Promise(done => setTimeout(done, 200));
+  if (agv.haltRevision === halt) reviewLocation();
 }
 const checkLocation = computed(() => {
   const check = operatorCheck.value;
@@ -184,7 +299,7 @@ const checkLocation = computed(() => {
       report.stopped !== true || report.actual_speed_m_h !== 0 || report.fault_code !== 0 || report.obstacle_stop !== false) return null;
   const inRange = station => Number.isInteger(station) && station >= 1 && station <= maximum.value;
   const { current_station: current, target_station: target, station_arrival: arrived } = report;
-  if (agv.state.position_lost && (current !== 1 || arrived !== true)) return null;
+  if (!agv.managedLink && agv.state.position_lost && (current !== 1 || arrived !== true)) return null;
   let location, description;
   if (arrived === true && inRange(current)) {
     location = `station ${current}`;
@@ -194,8 +309,12 @@ const checkLocation = computed(() => {
     location = between ? `between stations ${current} and ${target}` : 'between stations';
     description = between ? `between station ${current} and station ${target}` : location;
   } else return null;
-  return agv.state.position_lost || check.location === location ? { location, description, arrived } : null;
+  if (agv.state.dev_mode === true && (agv.managedLink || !agv.state.position_lost)) description += ' · Unblock';
+  else if (typeof agv.state.dev_mode === 'boolean' && visitCheck.value && !agv.state.position_lost) description += ' · End visit';
+  return !agv.managedLink && agv.state.position_lost || check.location === location ? { location, description, arrived } : null;
 });
+const checkWait = computed(() => status.value?.obstacle_stop === true
+  ? 'The AGV laser sees an obstacle. Clear the area.' : 'Waiting for fresh stopped station feedback.');
 const checkBlocked = computed(() => agv.operatorKeyReason ||
   (agv.state.stop_unconfirmed || agv.state.executor_stop?.confirmed === false ? 'Wait for Stop confirmation.' : '') ||
   (agv.busy ? 'Wait for the current request.' : '') ||
@@ -214,14 +333,13 @@ watch(() => JSON.stringify([operatorCheck.value, agv.state.review_cursor, agv.st
   agv.state.executor_session, agv.state.stop_generation, agv.state.connection_id, agv.state.stop_unconfirmed,
   agv.state.executor_stop?.confirmed, agv.haltRevision, manualVisit.value?.id, checkLocation.value?.location]), () => {
   checkReview.value = null;
-  unsure.value = false;
   checkSuccess.value = '';
 }, { flush: 'sync' });
 
 function reviewLocation() {
   if (!checkLocation.value || checkBlocked.value) return;
-  unsure.value = false;
   checkReview.value = checkLocation.value;
+  if (agv.state.dev_mode === true && agv.managedLink || (agv.state.dev_mode === true || typeof agv.state.dev_mode === 'boolean' && visitCheck.value) && !agv.state.position_lost) { void abortVisit(); checkReview.value = null; return; }
   nextTick(() => checkHeading.value?.focus());
 }
 
@@ -241,7 +359,6 @@ async function abortVisit() {
   }
 }
 
-const visitOutcome = computed(() => manualVisit.value?.result?.outcome);
 const visitSummary = computed(() => {
   const visit = manualVisit.value;
   if (!visit) return '';
@@ -295,6 +412,7 @@ function reviewSpeed(value, id = 'set_speed') {
   speedReview.value = { value, id, executor_boot: agv.state.executor_boot,
     executor_session: agv.state.executor_session, stop_generation: agv.state.stop_generation,
     connection_id: agv.state.connection_id, executor_owner: agv.state.owner };
+  if (typeof agv.state.dev_mode === 'boolean' && !agv.stale) { speedOperator.value = "Dev console"; return confirmSpeed(); }
   nextTick(() => speedHeading.value?.focus());
 }
 function confirmSpeed() {
@@ -347,6 +465,7 @@ function stationLabel(station, showNumber = false) {
 }
 
 function callLabel(station) {
+  if (agv.state.dev_mode === true && agv.state.dev_review && station !== status.value?.current_station) return `Station ${station} · Move anyway`;
   const name = stationLabel(station);
   const action = name === `Station ${station}` ? `Call station ${station}` : `Call station ${station} · ${name}`;
   return action + (station === status.value?.current_station && stationMode.value ? ' · Current' : '');
@@ -434,53 +553,51 @@ function requestSilence(event) {
               Arm the AGV. Then select Resume or call the saved target.
             </template>
           </Message>
-          <Card v-if="operatorCheck || staffTicket || manualVisit || activeJob || evidenceFaults.length || agv.state.quality_alarm"
+          <Card v-if="agv.state.executor_link || operatorCheck || staffTicket || manualVisit || activeJob || evidenceFaults.length || agv.state.quality_alarm"
             class="agv-surface" role="presentation">
-            <template #title><h2>Station visit status</h2></template>
+            <template #title><h2>AGV recovery</h2></template>
             <template #content>
+              <section v-if="agv.state.executor_link" data-ui="agv.recovery" role="status"><h3>{{ ipc.title }}</h3><p>{{ ipc.instruction }}</p>
+                <ol class="list-decimal pl-5"><li v-for="(step, i) in ipc.home?.steps" :key="i" data-ui="agv.recovery.step" :data-ui-key="i + 1"
+                  :aria-current="i + 1 === ipc.home.step_number ? 'step' : null" class="aria-[current=step]:font-bold">{{ step }}</li></ol>
+                <Button v-if="homeOffer" data-ui="agv.recovery.home" label="AGV is at station 1"
+                  :disabled="homePending || agv.busy" @click="confirmDevHome" />
+                <p v-else-if="ipc.home?.step === 'confirm_home'">Confirm station 1 on the IPC.</p>
+                <p v-if="devHome?.reason">{{ devHome.reason }}</p>
+                <p v-if="devHome && homeError">{{ homeError }}</p>
+                <p v-if="ipc.panel">{{ ipc.panel }}</p><strong>{{ ipc.line }}</strong></section>
               <Message v-if="agv.state.quality_alarm" severity="warn">{{ agv.state.quality_alarm.reason }}</Message>
               <Message v-for="fault in evidenceFaults" :key="fault" severity="error">{{ fault }}</Message>
               <section v-if="operatorCheck || staffTicket" data-ui="agv.check.panel" aria-labelledby="agv-operator-check">
                 <h3 id="agv-operator-check">Operator check</h3>
                 <Message v-if="operatorCheck" severity="warn" :pt="{ transition: { css: false } }">{{ checkSummary }}</Message>
-                <template v-if="staffTicket || !operatorCheck?.technician && !evidenceFaults.length">
+                <!-- The IPC gives the records to close. Then one press closes all of them. -->
+                <Unblock v-if="agv.state.executor_link && !agv.operatorReadOnly && agv.state.dev_holds?.nonce" :agv="agv" card />
+                <template v-else-if="staffTicket || !operatorCheck?.technician && !evidenceFaults.length">
                   <section v-if="checkReview" data-ui="agv.check.review" aria-labelledby="agv-check-heading" class="my-3">
                     <p id="agv-check-heading" ref="checkHeading" tabindex="-1">
-                      <template v-if="agv.state.position_lost">I have re-homed the AGV and verified it is stopped at station 1.</template>
+                      <template v-if="!agv.managedLink && agv.state.position_lost">I have re-homed the AGV and verified it is stopped at station 1.</template>
                       <template v-else>I looked at the AGV and it is {{ checkReview.description }}.</template>
                       {{ visitCheck ? 'End this station visit?' : 'Confirm this safe hold?' }}</p>
                     <div class="controls mt-2">
                       <OperatorButton primary data-ui="agv.check.abort" id="abort-station"
-                        :label="agv.state.position_lost ? 'Confirm re-home' : visitCheck ? 'End visit' : 'Confirm safe hold'"
+                        :label="!agv.managedLink && agv.state.position_lost ? 'Confirm re-home' : visitCheck ? 'End visit' : 'Confirm safe hold'"
                         :why="checkBlocked" :outcome="agv.feedback('abort-station')" @press="abortVisit" />
                       <OperatorButton outlined data-ui="agv.check.back" id="check-back" label="Back" @press="backToLocation" />
                     </div>
                   </section>
                   <template v-else>
-                    <p class="my-2">Walk over and look where the AGV is.</p>
-                    <p v-if="!checkLocation && !checkBlocked">Waiting for fresh stopped station feedback.</p>
+                    <p v-if="agv.state.dev_mode !== true && (!agv.managedLink || !staffTicket)" class="my-2">Walk over and look where the AGV is.</p>
+                    <p v-if="!checkLocation && !checkBlocked">{{ checkWait }}</p>
                     <p v-if="checkBlocked && !staffTicket">{{ checkBlocked }}</p>
                     <div class="controls my-2">
-                      <OperatorButton v-if="staffTicket && !staffReview" outlined id="observe-staff-stop" data-ui="agv.stop.staff"
-                        label="I see the AGV is stopped" :why="agv.busy ? 'Wait for the current request.' : ''"
-                        :outcome="agv.feedback('staff-stop')" @press="reviewStaffStop" />
+                      <OperatorButton v-if="staffTicket" :key="agv.stopKey" outlined id="observe-staff-stop" data-ui="agv.stop.staff"
+                        :label="robotRequired ? 'I see that the AGV and the UR10e have stopped · Unblock' : 'I see that the AGV has stopped · Unblock'"
+                        :why="agv.busy ? 'Wait for the current request.' : ''"
+                        :outcome="agv.feedback('staff-stop')" @press="unblock" />
                       <OperatorButton v-if="checkLocation && !checkBlocked" primary urgent data-ui="agv.check.location"
                         id="check-location" :label="'It\'s ' + checkLocation.description" @press="reviewLocation" />
-                      <OperatorButton outlined data-ui="agv.check.unsure" id="check-unsure"
-                        label="It's somewhere else / I'm not sure" @press="unsure = true" />
                     </div>
-                    <section v-if="staffTicket && staffReview" data-ui="agv.stop.staff.review" aria-labelledby="staff-stop-heading">
-                      <h3 ref="staffHeading" id="staff-stop-heading" tabindex="-1">Confirm observed Stop</h3>
-                      <p>Confirm only if you can see the AGV and it is stopped. Complete any separate location check afterward.</p>
-                      <div class="controls my-2">
-                        <OperatorButton id="confirm-staff-stop" data-ui="agv.stop.staff.confirm" label="Confirm Stop"
-                          :why="agv.busy ? 'Wait for the current request.' : ''" @press="confirmStaffStop" />
-                        <OperatorButton outlined id="cancel-staff-stop" data-ui="agv.stop.staff.cancel" label="Cancel" @press="staffReview = null" />
-                      </div>
-                    </section>
-                    <Message v-if="unsure" severity="warn" :pt="{ transition: { css: false } }">
-                      Don't move it. Press AGV Stop and ask a technician.
-                    </Message>
                   </template>
                 </template>
                 <p v-if="operatorCheck?.earlier_location" class="text-sm text-muted-color">
@@ -489,26 +606,24 @@ function requestSilence(event) {
               </section>
               <div v-if="manualVisit && !visitCheck">
                 <Message severity="info" variant="simple" role="status">{{ visitSummary }} {{ agv.blockText('visit', manualVisit.result?.error || manualVisit.doubt) }}</Message>
-                <OperatorButton explain v-if="visitOutcome === 'succeeded' && !operatorCheck && !evidenceFaults.length" data-ui="agv.call.acknowledge"
-                  id="acknowledge-station" label="Acknowledge result" :why="agv.busy ? 'Wait for the current request.' : ''"
-                  :outcome="agv.feedback('acknowledge-station')"
-                  @press="agv.post({ action: 'acknowledge_station', job_id: manualVisit.id }, 'acknowledge-station')" />
               </div>
               <p v-else-if="activeJob && !manualVisit" role="status">Current job {{ activeJob.job_id }} · {{ activeJob.state }}</p>
             </template>
           </Card>
           <TabPanels data-ui="agv.controls.panel">
-            <TabPanel value="overview">
+            <TabPanel value="overview" class="grid items-start gap-4 min-[80rem]:grid-cols-2">
               <Card class="agv-surface" role="presentation">
                 <template #title><h2>AGV status</h2></template>
                 <template #content>
+                  <OperatorButton id="show-holds" data-ui="agv.holds.open" :label="(agv.state.dev_mode === true && agv.state.dev_holds ? 'Holds' : 'Console holds') + ' · ' + (holds?.items.length || 0) + ' · Open Stations'" @press="tab = 'stations'" />
                   <p v-if="status">Mode {{ status.mode }} · {{ modes[status.mode] ?? 'unknown' }} · {{ standard ? 'Stop line' : 'Station' }} arrival {{ bool(status.station_arrival) }} ·
                     Obstacle stop {{ bool(status.obstacle_stop) }} · AGV stop flag {{ bool(status.command_stop) }} · Pause {{ bool(status.paused) }}</p>
                   <p v-else>{{ age }}</p>
                   <p v-if="agv.state.connected && agv.state.link_quality">{{ linkQualityText(agv.state.link_quality) }}</p>
                 </template>
               </Card>
-              <Card v-if="agv.state.executor_link && tab === 'overview'" data-ui="agv.battery.history" class="agv-surface mt-3" role="presentation">
+              <PowerCard v-if="agv.state.executor_link && tab === 'overview'" :read-only="agv.operatorReadOnly" />
+              <Card v-if="agv.state.executor_link && tab === 'overview'" data-ui="agv.battery.history" class="agv-surface col-span-full" role="presentation">
                 <template #title><h2>Battery history</h2></template>
                 <template #content><AgvBatteryHistory :level="status?.battery_percent" :bms="agv.state.battery_bms"
                   :floor="agv.state.battery_floor ?? undefined" /></template>
@@ -518,6 +633,21 @@ function requestSilence(event) {
               <Card data-ui="agv.call.panel" class="panel agv-surface" aria-labelledby="stations-title">
                 <template #title><h2 id="stations-title">Stations</h2></template>
                 <template #content>
+                <div v-if="showBeep">
+                  <Button data-ui="agv.beep" :label="agv.state.beep_muted ? 'Unmute' : 'Mute beep'"
+                    :disabled="beepPending" @click="toggleBeep" />
+                  <span role="status">{{ agv.state.beep_muted ? 'Beep muted' : '' }} {{ beepError }}</span>
+                </div>
+                <div v-if="holds"><h3>IPC holds</h3><OperatorButton id="hold-copy" data-ui="agv.holds.copy" label="Copy details" @press="copyHolds(holds)" />
+                  <div v-for="item in holds.items" :key="item.id"><strong>{{ item.id }} · {{ item.cause }}</strong> · {{ item.since }} · {{ item.path }}{{ item.path?.endsWith(item.remedy) ? "" : " · " + item.remedy }}
+                    <OperatorButton v-if="item.reset && (item.id !== 'pause' || !stopUnconfirmed)" :id="'reset-' + item.id" data-ui="agv.holds.reset" :data-ui-key="item.id" :label="({pause:'Release Pause', receipts:'Mark reviewed'})[item.id] || 'Reset'" @press="reviewHold(item)" />
+                    <span v-else-if="nextCheck(item) !== item.remedy"> {{ nextCheck(item) }}</span></div>
+                  <div v-if="holdReview" role="dialog" class="absolute z-10 rounded-lg border bg-surface-0 p-3 shadow-xl dark:bg-surface-900">
+                    <p>{{ holdReview.cause }} · {{ holdReview.reset }}</p>
+                    <p v-if="holdReview.id === 'staff_stop'">Confirm only if you see that the AGV and the UR10e have stopped.</p>
+                    <OperatorButton :motion="holdReview.id === 'pause'" id="hold-confirm" data-ui="agv.holds.confirm" :label="resetLabel(holdReview)" @press="resetHold" />
+                    <OperatorButton id="hold-cancel" data-ui="agv.holds.cancel" label="Cancel" @press="holdReview = null" /></div>
+                  <p role="status">{{ holdResult || agv.feedback('hold-reset')?.text }}</p></div>
                 <p v-if="standard">{{ stationCallRequired }}</p>
                 <p v-if="!standard">{{ stationReport(latestStation, agv.unmanagedLink) }}</p>
                 <p v-if="manualDeadline" data-ui="agv.call.window">
@@ -533,27 +663,32 @@ function requestSilence(event) {
                 <Message v-if="!standard && callReason" id="agv-station-call-reason" data-ui="agv.call.reason" severity="info">Station calls blocked. {{ callReason }}</Message>
                 <div v-if="!manualVisit && !activeJob && !agv.stationStarting && status?.stopped !== false && agv.state.manual_visit_history">
                   {{ agv.state.manual_visit_history.refused ? 'Last station visit refused' :
-                    agv.state.manual_visit_history.operator_check ? 'Station visit aborted' : 'Last acknowledged station visit' }}
+                    agv.state.manual_visit_history.operator_check ? 'Station visit aborted' : 'Last successful station visit' }}
                   {{ agv.state.manual_visit_history.id }}
                   <p v-if="agv.state.manual_visit_history.refused">Call to station {{ agv.state.manual_visit_history.station }} refused.
                     {{ agv.blockText('refused', agv.state.manual_visit_history.refused) }}</p>
                 </div>
                 <OperatorButton v-if="agv.manualTravel && agv.pausedTarget != null && !callReason"
-                  id="resume" data-ui="agv.call.resume" label="Resume" :outcome="agv.feedback('resume')"
+                  motion id="resume" data-ui="agv.call.resume" label="Resume" :outcome="agv.feedback('resume')"
                   @press="requestStation(agv.pausedTarget, 'resume')" />
-                <section v-if="confirmation" data-ui="agv.call.attestation" aria-labelledby="station-confirmation-heading">
+                <OperatorButton v-if="agv.state.dev_mode === true && agv.state.dev_review" data-ui="agv.call.remote" id="remote-review" label="Hand remote · Move anyway" @press="confirmation = { review: agv.state.dev_review, station: 0 }" />
+                <section v-if="confirmation" :role="confirmation.review ? 'dialog' : undefined" :class="confirmation.review && 'absolute z-10 rounded-lg border bg-surface-0 p-3 shadow-xl dark:bg-surface-900'" data-ui="agv.call.attestation" aria-labelledby="station-confirmation-heading">
+                  <h3 v-if="confirmation.review" id="station-confirmation-heading" ref="confirmationHeading" tabindex="-1">{{ confirmation.station ? 'Station ' + confirmation.station : 'One hand remote trip' }} · Joints (rad): {{ confirmation.review.joints.map(angle => Number(angle.toFixed(4))).join(', ') }}</h3>
+                  <template v-else>
                   <h3 id="station-confirmation-heading" ref="confirmationHeading" tabindex="-1">
                     {{ confirmation.control === 'resume' ? 'Confirm Resume to station' : 'Confirm station' }} {{ confirmation.station }}
                   </h3>
                   <p>I am at the e-stop, the arm is folded, and the path and tank equipment are clear.</p>
                   <p v-if="agv.isolatedTrack">My observation of the folded arm applies to this station call only.</p>
+                  </template>
                   <div class="field-row">
-                    <OperatorButton explain id="confirm-station" data-ui="agv.call.confirm"
-                      :label="confirmation.control === 'resume' ? 'Confirm and resume' : 'Confirm and call'"
-                      :why="confirmedStationReason" @press="confirmStation" />
+                    <OperatorButton explain motion id="confirm-station" data-ui="agv.call.confirm"
+                      :label="confirmation.review ? 'Move anyway' : confirmation.control === 'resume' ? 'Confirm and resume' : 'Confirm and call'"
+                      :why="confirmation.station ? confirmedStationReason : ''" @press="confirmation.review ? (!confirmation.station || agv.manualTravel && !confirmedStationReason) && approveMove(confirmation) : confirmStation()" />
                     <OperatorButton explain id="cancel-station" data-ui="agv.call.cancel" label="Cancel" @press="confirmation = null" />
                   </div>
                 </section>
+                <Message v-if="moveError" severity="error">{{ moveError }}</Message>
                 <div v-if="!standard" data-ui="agv.call.grid" class="station-grid my-[.65rem] grid grid-cols-[repeat(auto-fit,minmax(min(100%,7rem),1fr))] gap-[.45rem]">
                   <OperatorButton explain data-ui="agv.call.station" :data-ui-key="station" v-for="station in stations" :id="'station-' + station" :key="station"
                     :label="callLabel(station)"
@@ -573,7 +708,7 @@ function requestSilence(event) {
                     <InputText data-ui="agv.call.number" id="agv-manual-station" v-model="agv.form.station" inputmode="numeric" fluid
                       @keydown.up.prevent="stepEntry('station', 1)" @keydown.down.prevent="stepEntry('station', -1)" />
                   </label>
-                  <OperatorButton explain data-ui="agv.call.submit" id="call_station" label="Call station" :why="agv.commandReason('call_station', typedStation())"
+                  <OperatorButton explain motion data-ui="agv.call.submit" id="call_station" label="Call station" :why="agv.commandReason('call_station', typedStation())"
                     :outcome="agv.feedback('call_station')" @press="requestStation()" />
                 </div>
               </template>
@@ -660,7 +795,7 @@ function requestSilence(event) {
                 </template>
               </Card>
             </TabPanel>
-            <TabPanel value="speed">
+            <TabPanel value="speed" class="agv-main">
               <Card data-ui="agv.movement.panel" class="panel agv-surface movement" :data-armed="Boolean(agv.armed)">
                 <template #title><h2>Movement and speed</h2></template>
                 <template #content>
@@ -700,7 +835,7 @@ function requestSilence(event) {
                   </section>
                   <div class="controls">
                     <template v-for="name in movement" :key="name">
-                      <OperatorButton explain data-ui="agv.movement.command" :data-ui-key="name" v-if="agv.commands.has(name)" :id="name" :label="label(name)"
+                      <OperatorButton explain motion data-ui="agv.movement.command" :data-ui-key="name" v-if="agv.commands.has(name)" :id="name" :label="label(name)"
                         :why="agv.commandReason(name)" :outcome="agv.feedback(name)" @press="agv.send(name)" />
                     </template>
                   </div>
@@ -709,7 +844,7 @@ function requestSilence(event) {
                       <AccordionHeader data-ui="agv.movement.extra.toggle">More commands</AccordionHeader>
                       <AccordionContent>
                         <div class="controls">
-                          <OperatorButton explain data-ui="agv.movement.extra.command" :data-ui-key="command.name" v-for="command in extra" :id="command.name" :key="command.name" :label="command.label"
+                          <OperatorButton explain motion data-ui="agv.movement.extra.command" :data-ui-key="command.name" v-for="command in extra" :id="command.name" :key="command.name" :label="command.label"
                             :why="agv.commandReason(command.name)" :outcome="agv.feedback(command.name)" @press="agv.send(command.name)" />
                         </div>
                       </AccordionContent>
@@ -720,21 +855,10 @@ function requestSilence(event) {
             </TabPanel>
             <TabPanel value="bluetooth">
               <AgvBluetooth v-if="tab === 'bluetooth'" :read-only="agv.operatorReadOnly" wired-only
+                :dev-mode="agv.state.dev_mode === true && !agv.stale"
                 @warning="bluetoothWarning = $event" />
             </TabPanel>
             <TabPanel value="details" class="agv-main">
-              <Card data-ui="agv.ur.status.panel" class="panel agv-surface" aria-labelledby="ur-status-heading">
-                <template #title><h2 id="ur-status-heading">UR10e status</h2></template>
-                <template #content>
-                  <dl class="capabilities">
-                    <dt>UR10e dashboard</dt><dd>{{ urState ? (urState.reachable ? 'Connected' : 'Disconnected') : 'Unknown' }}</dd>
-                    <dt>Robot mode</dt><dd>{{ urState?.mode ?? 'Unknown' }}</dd>
-                    <dt>Program state</dt><dd>{{ urState?.program_state ?? 'Unknown' }}</dd>
-                  </dl>
-                  <p v-if="urState?.block">{{ urState.block }}</p>
-                  <p>Follow the power steps on the IPC status screen.</p>
-                </template>
-              </Card>
               <Accordion class="agv-disclosure">
                 <AccordionPanel data-ui="agv.status.details" value="details">
                   <AccordionHeader data-ui="agv.status.details.toggle">Machine details</AccordionHeader>

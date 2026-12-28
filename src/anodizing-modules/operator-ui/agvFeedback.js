@@ -26,10 +26,12 @@ export function guidance(feedback, raw = '') {
 export function refused(action, error, fallback) {
   const reason = error.operatorMessage ?
     guidance({ message: error.operatorMessage, hint: error.hint }) :
-    error.status ? `Reason reported: ${(error.code || error.message).replace(/\.$/, '')}. Tell the technician.` : fallback;
+    error.status ? `Reason reported: ${(error.code || error.message).replace(/\.$/, '')}. Check the log.` : fallback;
   return `${action} refused. ${reason}`;
 }
 
 export function ownerLabel(name) {
   return name === 'agv-page' ? 'AGV page' : name === 'calibration' ? 'Calibration module' : name;
 }
+
+export const POSES = { travel: 'Travel pose', open: 'Open gripper', close: 'Close gripper' };

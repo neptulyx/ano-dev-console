@@ -1,3 +1,4 @@
+from hashlib import sha256
 from contextlib import contextmanager
 from http.cookies import SimpleCookie
 from http.client import HTTPConnection
@@ -5,8 +6,10 @@ from io import BytesIO
 from ipaddress import IPv4Address
 import json
 from pathlib import Path
+import re
 from socket import INADDR_LOOPBACK
 from threading import Thread
+import time
 from types import SimpleNamespace
 from urllib.error import HTTPError
 
@@ -43,6 +46,7 @@ def running_console(server):
             connection.close()
 
     try:
+        call.port = server.server_port
         yield call
     finally:
         server.shutdown()
@@ -71,16 +75,18 @@ def console(tmp_path):
         yield call, stops
 
 
-def test_serves_the_three_pages_from_the_pinned_bundle(console):
+def test_station_bookmarks_open_the_console_without_loading_the_standalone_bundle(console):
     call, _ = console
     root = next(parent for parent in Path(__file__).parents if (parent / 'calibration').is_dir())
     dist = root / 'calibration/src/anodizing-modules/app/anodizing_web/operator_dist'
     entry = next(name for name in json.loads((dist / 'asset-allowlist.json').read_text())
                  if name.endswith('.js'))
     for path in ['/calibration', '/teaching', '/pick-place']:
-        status, page = call(path)
-        assert status == 200
-        assert f'/dev/{entry}'.encode() in page
+        status, page, headers = call(path, include_headers=True)
+        assert status == 302
+        assert headers['Location'] == f'/dev/?tab={path}'
+        assert not page
+    assert call('/api/operator-auth') == (200, {'required': True, 'authorized': False})
     assert call(f'/dev/{entry}') == (200, (dist / entry).read_bytes())
     assert f'/dev/{entry}'.encode() not in call('/dev/')[1]
 
@@ -284,7 +290,7 @@ def test_agv_page_gets_wired_command_metadata(console):
     assert commands['stop']['motion'] is False
 
 
-def test_simulated_agv_status_issues_browser_enrollment(tmp_path, monkeypatch):
+def test_simulated_agv_status_issues_browser_enrollment(tmp_path, monkeypatch, station):
     def offline(operation, body=None):
         raise OSError('IPC simulator is offline.')
 
@@ -299,6 +305,8 @@ def test_simulated_agv_status_issues_browser_enrollment(tmp_path, monkeypatch):
         assert status == 200
         assert next_status['module_arm_enrolled'] is True
         assert 'Set-Cookie' not in headers
+        assert call(SETTINGS, Cookie=f'{cookie.key}={cookie.value}')[0] == 403
+        assert not station.calls
 
 
 @pytest.mark.parametrize('armed', (True, False))
@@ -414,6 +422,29 @@ def test_module_defaults_use_the_installation_profile(console, tmp_path, provide
     assert call('/api/teacher-defaults')[0] == 400
 
 
+def test_calibration_camera_presets_use_only_camera_fields(console, tmp_path):
+    call, _ = console
+    basler = dict(camera_provider='basler', serial='FAKE-B', intrinsics='lenses/b.json',
+                  camera_fps=12, camera_exposure_us=6000, camera_gain_db=1.5)
+    hikrobot = dict(camera_provider='hikrobot', serial='FAKE-H', intrinsics='lenses/h.json', camera_fps=2)
+    profile = dict(session='sessions/example', serial='FAKE-OLD', camera_gain_db=False)
+    profile['cameras'] = {
+        'basler': dict(basler, session='other', robot_ip='192.0.2.1', extra='ignore'),
+        'hikrobot': dict(hikrobot, camera_exposure_us=[123], camera_gain_db=True),
+        'other': basler,
+    }
+    path = tmp_path / 'data/site-profile.json'
+    path.write_text(json.dumps({'calibration': profile}))
+    assert call('/api/calibration-defaults') == (200, {
+        'session': 'sessions/example', 'serial': 'FAKE-OLD',
+        'cameras': {'basler': basler, 'hikrobot': hikrobot},
+    })
+
+    profile['cameras'] = {'basler': hikrobot, 'hikrobot': 'invalid'}
+    path.write_text(json.dumps({'calibration': profile}))
+    assert call('/api/calibration-defaults') == (200, {'session': 'sessions/example', 'serial': 'FAKE-OLD'})
+
+
 def test_failed_ipc_poll_clears_heartbeat_and_lease_readings(tmp_path, monkeypatch):
     from anodizing_web import executor_link
 
@@ -441,10 +472,13 @@ def test_failed_ipc_poll_clears_heartbeat_and_lease_readings(tmp_path, monkeypat
     (True, 'The UR10e program is paused.'),
     (False, None),
 ))
-def test_ur_power_is_read_only_even_for_an_enrolled_operator(tmp_path, monkeypatch, available, power_block):
+def test_ur_power_needs_an_enrolled_operator(tmp_path, monkeypatch, available, power_block):
     from anodizing_web import ipc_client
 
-    status = dict(reachable=True, mode='IDLE', program_state='STOPPED')
+    monkeypatch.setenv('ANODIZING_STATION3_SOCKET', str(tmp_path / 'station.sock'))
+
+    status = dict(reachable=True, mode='IDLE', program_state='STOPPED', text='Arm on, brakes locked', reason='',
+                  actions=['arm_brakes'])
     if power_block is not None:
         status.update(program_state='PAUSED', block=power_block)
     requests = []
@@ -456,12 +490,13 @@ def test_ur_power_is_read_only_even_for_an_enrolled_operator(tmp_path, monkeypat
         def request(self, method, path, payload, headers):
             self.ur = path.startswith('/v1/ur-')
             if self.ur:
+                self.command = method == 'POST'
                 requests.append((method, path, payload, headers.get('Authorization')))
 
         def getresponse(self):
             if not self.ur:
                 raise OSError('IPC simulator is offline.')
-            response = BytesIO(json.dumps(status if available else {'error': 'Unknown route.'}).encode())
+            response = BytesIO(json.dumps(({} if self.command else status) if available else {'error': 'Unknown route.'}).encode())
             response.status = 200 if available else 404
             return response
 
@@ -477,10 +512,11 @@ def test_ur_power_is_read_only_even_for_an_enrolled_operator(tmp_path, monkeypat
         with running_console(server) as call:
             assert call('/api/ur-power') == ((200, status) if available else
                                             (503, {'error': 'UR10e status is unavailable.'}))
-            assert call('/api/ur-power', {'action': 'shutdown'})[0] == 403
+            assert call('/api/ur-power', {'action': 'arm_off'})[0] == 403
             monkeypatch.setattr(Handler, 'operator_has_key', lambda _: True)
-            assert call('/api/ur-power', {'action': 'shutdown'})[0] == 404
-    assert requests == [('GET', '/v1/ur-power', None, 'Bearer fixture-service-key')]
+            assert call('/api/ur-power', {'action': 'arm_off'})[0] == (200 if available else 400)
+    assert requests == [('GET', '/v1/ur-power', None, 'Bearer fixture-service-key'),
+                        ('POST', '/v1/ur-power', '{"action": "arm_off"}', 'Bearer fixture-service-key')]
 
 
 def test_console_instance_scopes_agv_and_variable_sequences_across_restart(tmp_path, monkeypatch):
@@ -511,3 +547,429 @@ def test_console_without_gateway_identifies_each_restart_on_both_status_routes(t
             assert instance and instance == call('/api/state')[1]['agv']['console_instance']
             instances.append(instance)
     assert instances[0] != instances[1]
+
+
+@pytest.fixture
+def station(monkeypatch):
+    from http.server import BaseHTTPRequestHandler
+    from socketserver import ThreadingUnixStreamServer
+    from threading import Event
+    import tempfile
+
+    page = SimpleNamespace(token='fixture_token', calls=[], fail=None, dev_mode=True, started=Event(), release=Event())
+
+    class Page(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            payload = self.rfile.read(int(self.headers.get('Content-Length', '0')))
+            page.calls.append((self.path, self.headers, payload))
+            code, mime, data = 200, 'application/json', b'{}'
+            if self.path == '/' and page.fail and page.fail[0] == 403:
+                code, mime, data = page.fail
+            elif self.path == '/':
+                mime = 'text/html'
+                data = (f'<meta name="module-token" content="{page.token}">'
+                        '<meta name="module-simulation" content="off">'
+                        '<meta name="transfer-gateway" content="on">').encode()
+            elif self.headers.get('X-Module-Token') != page.token:
+                code = 403
+            elif self.path == '/api/execution-review' and not page.dev_mode:
+                code = 403
+            elif page.fail == 'disconnect':
+                return
+            elif page.fail:
+                code, mime, data = page.fail
+            elif 'teacher-snapshot' in self.path:
+                page.started.set()
+                page.release.wait(4)
+                mime, data = 'image/jpeg', b'\xff\xd8\x00'
+            elif self.command == 'POST':
+                code, data = 202, payload
+            self.send_response(code)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        do_POST = do_GET
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = folder + '/page'
+        monkeypatch.setenv('ANODIZING_STATION3_SOCKET', path)
+        with ThreadingUnixStreamServer(path, Page) as ipc:
+            worker = Thread(target=ipc.serve_forever)
+            worker.start()
+            try:
+                yield page
+            finally:
+                page.release.set()
+                ipc.shutdown()
+                worker.join()
+
+
+@pytest.fixture
+def enrolled(station, console):
+    return enroll_browser(console)
+
+
+def enroll_browser(console):
+    call, stops = console
+    port = call.port
+    origin = f'http://dev.localhost:{port}'
+    connection = HTTPConnection(str(IPv4Address(INADDR_LOOPBACK)), port, timeout=3)
+    connection.request('POST', '/operator-key', 'key=' + 'example_test_key_' * 3,
+                       {'Host': origin[7:], 'Origin': origin, 'Content-Type': 'application/x-www-form-urlencoded'})
+    enrollment = json.loads(connection.getresponse().read())['enrollment']
+    connection.close()
+    headers = {'Origin': origin, 'X-Operator-Enrollment': enrollment}
+    return lambda path, body=None, **kw: call(path, body, **{**headers, **kw})
+
+
+SETTINGS = '/station3/api/settings'
+STATUS = '/station3/api/status'
+CONTROL = '/station3/api/teacher-control'
+STOP = dict(action='stop', job_id='fixture-job')
+
+
+def test_station_access(station, enrolled, console, monkeypatch):
+    call, stops = console
+    for path, body in [(SETTINGS, None), (STATUS, None), (CONTROL, STOP)]:
+        assert call(path, body)[0] == 403
+        assert enrolled(path, body, Origin='http://example.invalid')[0] == 403
+        assert enrolled(path, body, Host='example.invalid')[0] == 403
+    for path in ['/api/status', '/api/teacher-defaults', '/preview/ur10e-model.json',
+                 '/station3/api/jobs/..', '/station3/api/jobs/%2fescape1', '/station3/api/jobs/short',
+                 '/station3/api/agv', CONTROL, '/station3/api/../status']:
+        assert enrolled(path)[0] == 404
+    assert enrolled('/api/teacher-control', STOP)[0] == 404
+    assert call('/api/agv', dict(action='send', command='stop', request_id='test-agv-stop'))[0] == 200
+    assert stops
+    monkeypatch.setattr('anodizing_web.server.time.time', lambda: 9999999999)
+    assert enrolled(SETTINGS)[0] == 403
+    assert station.calls == []
+
+
+def test_station_full_cache_preserves_enrolled_browsers(station, enrolled, console, monkeypatch):
+    import time
+    from anodizing_web import server
+
+    now = time.time()
+    assert enrolled(SETTINGS)[0] == 200
+    with monkeypatch.context() as short:
+        short.setattr(server, 'OPERATOR_ENROLLMENT_SECONDS', 60)
+        temporary = enroll_browser(console)
+        assert temporary(SETTINGS)[0] == 200
+    for _ in range(254):
+        other = enroll_browser(console)
+        assert other(SETTINGS)[0] == 200
+    assert enrolled(STATUS)[0] == 200
+    assert other(SETTINGS)[0] == 200
+    assert enrolled(CONTROL, STOP) == (202, STOP)
+    newcomer = enroll_browser(console)
+    assert newcomer(SETTINGS)[0] == 503
+    assert newcomer(STATUS)[0] == 403
+    heartbeat = dict(STOP, action='heartbeat')
+    assert enrolled(CONTROL, heartbeat) == (202, heartbeat)
+    assert other(STATUS)[0] == 200
+    monkeypatch.setattr(time, 'time', lambda: now + 120)
+    assert temporary(STATUS)[0] == 403
+    assert newcomer(SETTINGS)[0] == 200
+    assert enrolled(CONTROL, STOP) == (202, STOP)
+
+
+def test_station_restart(station, enrolled):
+    assert enrolled(SETTINGS) == (200, dict(simulation_enabled=False, tank_transfer_configured=True))
+    assert enrolled(STATUS, Cookie='fixture=1', Authorization='fixture', include_headers=True)[2]['Cache-Control'] == 'no-store'
+    path, headers, _ = station.calls[-1]
+    assert path == '/api/status'
+    assert headers['Host'] == '127.0.0.1:18891'
+    assert headers['Origin'] == 'http://127.0.0.1:18891'
+    assert not {'cookie', 'authorization', 'x-operator-enrollment'} & set(k.lower() for k in headers)
+    station.token = 'new_fixture'
+    assert enrolled(CONTROL, STOP) == (202, STOP)
+    assert [c[0] for c in station.calls[-3:]] == ['/api/teacher-control', '/', '/api/teacher-control']
+    assert enrolled(STATUS)[0] == 200
+    assert enrolled(SETTINGS)[0] == 200
+    assert enrolled(CONTROL, STOP) == (202, STOP)
+
+
+def test_refused_review_keeps_teaching_stop_in_another_tab(station, enrolled):
+    station.dev_mode = False
+    assert enrolled(SETTINGS)[0] == 200
+    review = {'confirmed': True, 'job_ids': ['fixtureA']}
+    assert enrolled('/station3/api/execution-review', review)[0] == 403
+    assert [c[0] for c in station.calls[-3:]] == ['/api/execution-review', '/', '/api/execution-review']
+    assert enrolled(CONTROL, STOP) == (202, STOP)
+    assert station.calls[-1][0] == '/api/teacher-control'
+
+
+def test_station_review_requires_confirmation(station, enrolled):
+    path = '/station3/api/execution-review'
+    assert enrolled(SETTINGS)[0] == 200
+    assert enrolled(path, {'confirmed': 1})[0] == 409
+    review = {'confirmed': True, 'job_ids': ['fixtureA']}
+    assert enrolled(path, dict(review, confirmed=1))[0] == 409
+    assert enrolled(path, {'confirmed': True})[0] == 409
+    assert enrolled(path, review) == (202, review)
+
+
+def test_station_download_does_not_delay_stop_or_heartbeat(station, enrolled):
+    from concurrent.futures import ThreadPoolExecutor
+    assert enrolled(SETTINGS)[0] == 200
+    with ThreadPoolExecutor() as pool:
+        download = pool.submit(enrolled, '/station3/api/teacher-snapshot?project=a%2Fb')
+        assert station.started.wait(2)
+        for action in ('heartbeat', 'stop'):
+            assert enrolled(CONTROL, dict(STOP, action=action))[0] == 202
+        assert not download.done()
+        station.release.set()
+        assert download.result() == (200, b'\xff\xd8\x00')
+    assert station.calls[1][0] == '/api/teacher-snapshot?project=a%2Fb'
+
+
+def test_station_no_motion_or_replay(station, enrolled):
+    assert enrolled(SETTINGS)[0] == 200
+    for route, action in [('teaching', 'validate_move'), ('calibration', 'collect'),
+                          ('manual-pick-place', 'PICK'), ('manual-control', 'confirm'), ('tool-power', 'on')]:
+        assert enrolled('/station3/api/' + route, dict(STOP, action=action))[0] == 409
+    assert len(station.calls) == 1
+    body = dict(action='simulate', request_id='fixture-request')
+    for _ in range(2):
+        assert enrolled('/station3/api/calibration', body) == (202, body)
+    station.fail = 'disconnect'
+    assert enrolled(CONTROL, STOP)[0] == 503
+    assert len(station.calls) == 4
+
+
+def test_station_rejects_html_and_redirect(station, enrolled):
+    for code in (302, 200):
+        assert enrolled(SETTINGS)[0] == 200
+        station.fail = code, 'text/html', b'<html>private</html>'
+        status, body = enrolled(STATUS)
+        assert status == 503 and 'private' not in str(body)
+
+
+def test_station_routes_and_body_limits(station, enrolled):
+    assert enrolled(SETTINGS)[0] == 200
+    for path in ['/api/jobs/fixture-job', '/api/calibration-handoff?job=fixture-job&selection=result',
+                 '/api/teacher-state?job=fixture-job', '/api/teacher-file?job=fixture-job&name=result.json',
+                 '/preview/ur10e-model.json']:
+        assert enrolled('/station3' + path)[0] == 200
+        assert station.calls[-1][0] == path
+    count = len(station.calls)
+    assert enrolled(CONTROL, dict(STOP, job_id='../escape'))[0] == 400
+    assert enrolled(CONTROL, dict(STOP, extra='x' * 32768))[0] == 400
+    assert enrolled('/station3/api/teacher-file?job=%2Fescape1')[0] == 404
+    assert enrolled(STATUS, {})[0] == 404
+    root = next(parent for parent in Path(__file__).parents if (parent / 'calibration').is_dir())
+    dist = root / 'calibration/src/anodizing-modules/app/anodizing_web/operator_dist'
+    entry = next(name for name in json.loads((dist / 'asset-allowlist.json').read_text()) if name.endswith('.js'))
+    assert enrolled('/dev/' + entry)[0] == 404
+    assert len(station.calls) == count
+
+
+def test_station_read_only_preparation_and_transfer(station, enrolled):
+    assert enrolled(SETTINGS)[0] == 200
+    for action in ('prepare', 'review_repeat'):
+        body = dict(action=action, request_id='fixture-' + action)
+        assert enrolled('/station3/api/manual-pick-place', body) == (202, body)
+    stop = dict(action='stop', stop_id='fixture-transfer')
+    assert enrolled('/station3/api/tank-transfer', stop) == (202, stop)
+    station.fail = 403, 'application/json', b'{}'
+    assert enrolled(SETTINGS)[0] == 403
+    assert enrolled(STATUS)[0] == 403
+    assert station.calls[-1][0] == '/'
+
+
+def test_station_requires_valid_target_and_submission_ids(station, enrolled):
+    assert enrolled(SETTINGS)[0] == 200
+    assert enrolled(CONTROL, dict(action='heartbeat'))[0] == 400
+    assert enrolled('/station3/api/teaching', dict(action='simulate', request_id='../fixture'))[0] == 400
+    assert len(station.calls) == 1
+
+
+def test_bundled_editor_never_serves_ipc_code(station, enrolled, console):
+    call, _ = console
+    base = '/dev/editor/'
+    for name in ('tool-envelope.html?view=calibration', 'editor.js', 'tool-envelope.css',
+                 'three-bundle.js', 'ur10e-visual.js', 'robot-three.js'):
+        assert call(base + name)[0] == 404
+    for name in ('ur10e-model.json', 'collision-scene.example.json'):
+        assert call(base + name)[0] == 404
+        assert call('/station3/preview/' + name)[0] == 403
+    assert call(base + '../index.html')[0] == 404
+    assert call('/preview/tool-envelope.html')[0] == 404
+    for notice in ('UR-MODEL-NOTICE.txt', 'THREE-LICENSE.txt'):
+        assert call('/preview/' + notice)[0] == 200
+    assert not station.calls
+
+
+def test_dev_home_enrollment_and_retired_switch(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('ANODIZING_STATION3_SOCKET', str(tmp_path / 'station.sock'))
+    key_file = tmp_path / 'operator-test.key'
+    key_file.touch(mode=0o600)
+    key_file.write_text('example_test_key_' * 3)
+    path = '/api/dev-pose-bypass'
+    calls = []
+
+    def client(operation, body=None):
+        calls.append((operation, body))
+        return {'approved': True}
+
+    client.tls = object()
+    client.key = 'fake-private-gateway'
+    root = tmp_path / 'data'
+    with Server(0, root, operator_key_file=key_file) as server, running_console(server) as call:
+        enrolled = enroll_browser((call, []))
+        link = SimpleNamespace(client=client)
+        server.executor_link = link
+        try:
+            body = dict(enabled=True)
+            assert call(path, body, Origin=f'http://dev.localhost:{call.port}')[0] == 403
+            assert enrolled(path, body, Origin='http://elsewhere.invalid')[0] == 403
+            assert enrolled(path, dict(enabled=1))[0] == 400
+            assert enrolled(path, body)[0] == 400
+            home = dict(dev_home=dict(boot='first', stop_generation=7))
+            assert call(path, home, Origin=f'http://dev.localhost:{call.port}')[0] == 403
+            client.key_path = tmp_path / 'missing.key'
+            assert enrolled(path, home)[0] == 403
+            assert not calls
+            del client.key_path
+            assert enrolled(path, home) == (200, {'approved': True})
+            assert calls == [('dev-pose-bypass', home)]
+            assert enrolled(path, dict(beep_muted=True))[0] == 200
+            assert enrolled(path, dict(stop_limits=dict(ur_gap_s=4)))[0] == 200
+            move = dict(nonce='move-test', joints=[1, 2, 3, 4, 5, 6], station=3)
+            assert call(path, move, Origin=f'http://dev.localhost:{call.port}')[0] == 403
+            assert enrolled(path, move) == (200, {'approved': True})
+            assert calls[-1] == ('dev-pose-bypass', move)
+            reset = dict(reset='homing', nonce='review')
+            assert call(path, reset, Origin=f'http://dev.localhost:{call.port}')[0] == 403
+            assert enrolled(path, reset) == (200, {'approved': True})
+            assert calls[-1] == ('dev-pose-bypass', reset)
+            link.status = lambda: dict(stop_unconfirmed=True)
+            assert enrolled(path, dict(reset='pause', nonce='review'))[0] == 403
+            assert calls[-1] == ('dev-pose-bypass', reset)
+            link.status = lambda: dict(stop_unconfirmed=False)
+            assert enrolled(path, dict(reset='pause', nonce='review')) == (200, {'approved': True})
+            link.dev_review = lambda request: dict(reviewed=request['nonce'])
+            assert enrolled(path, dict(reset='review', nonce='current')) == (200, {'reviewed': 'current'})
+        finally:
+            server.executor_link = None
+    output = capsys.readouterr()
+    assert client.key not in output.out + output.err
+    with Server(0, root) as server, running_console(server) as call:
+        assert call(path, body)[0] == 403
+
+
+def test_stage_enrollment_and_reply(console, monkeypatch):
+    call, _ = console
+    path = '/api/calibration-stage'
+    body = dict(action='start', job_id='job', params=dict(stage='preview'))
+    assert call(path, body)[0] == 403
+    def enrolled(handler):
+        from threading import Lock
+        handler.server.stage_lock = Lock()
+        handler.server.stages = SimpleNamespace(
+            start=lambda ident, params: dict(job_id=ident, **params),
+            poll=lambda ident: dict(job_id=ident),
+            reply=lambda ident, prompt, value: dict(job_id=ident, **prompt, value=value))
+        return True
+    monkeypatch.setattr(Handler, 'operator_has_key', enrolled)
+    assert call(path, body) == (200, dict(job_id='job', stage='preview'))
+    assert call(path, dict(action='poll',job_id='job')) == (200, dict(job_id='job'))
+    assert call(path, dict(action='reply',job_id='job',prompt=dict(step_id='step'),value=False)) == (
+        200, dict(job_id='job',step_id='step',value=False))
+
+
+def test_managed_body_route(station, enrolled):
+    assert enrolled(SETTINGS)[0] == 200
+    for body in [dict(action='collect', request_id='body-test'), dict(action='answer', job_id='body-test')]:
+        assert enrolled('/station3/api/body-calibration', body) == (202, body)
+    assert enrolled('/station3/api/body-calibration', dict(action='replay'))[0] == 409
+
+
+def test_late_submit(tmp_path):
+    from threading import Lock
+    from unittest.mock import Mock
+    link = Mock(lock=Lock(), loop_path=tmp_path / 'loop.json')
+    link.robot_lease = lease = {'lease_id': 'fixture'}
+    link.request.side_effect = [{}, TimeoutError()]
+    link._apply.return_value = dict(armed=True, armed_for=ROBOT_OWNER, stop_generation=1, module_attestation=True)
+    job = dict(job_id='fixture01', state='accepted', outcome=None, result={}, checkpoint=None, error=None)
+    link.robot_job_snapshot.return_value = dict(job=job)
+    assert ExecutorLink._start_loop(link, {'stop_generation': 1}, {'job_id': 'fixture01', 'params': {'transfers': 2}}, lease) is link.status.return_value
+    assert link.loop_run['job'] == job
+    link.stop.assert_not_called()
+
+
+def test_write_timeout(monkeypatch):
+    from anodizing_web import ipc_client
+    from unittest.mock import Mock
+    conn = Mock(side_effect=TimeoutError)
+    monkeypatch.setattr(ipc_client, 'HTTPConnection', conn)
+    client = ipc_client.Client(1, 'fixture')
+    for op in ('submit', 'arm', 'disarm', 'connect', 'claim', 'release', 'reset_ack', 'stop', 'heartbeat', 'status'):
+        with pytest.raises(TimeoutError):
+            client(op)
+        assert conn.call_args.kwargs['timeout'] == (.8 if op in ('stop', 'heartbeat', 'status') else 5)
+
+
+def test_only_served_assets_remain():
+    dist = Path(__file__).parents[1] / 'anodizing_web/operator_dist'
+    assert {'assets/' + p.name for p in (dist / 'assets').iterdir()} == set(json.loads((dist / 'asset-allowlist.json').read_text()))
+
+
+def test_bundle_matches_its_sources():
+    dist = Path(__file__).parents[1] / 'anodizing_web/operator_dist'
+    root = Path(__file__).parents[4]
+    old = [name for name, value in json.loads((dist / 'sources.json').read_text()).items()
+           if not (root / name).is_file() or sha256((root / name).read_bytes()).hexdigest() != value]
+    assert not old, f'Run "npm run build" in operator-ui. The bundle is older than {old}.'
+    extra = {f'assets/{path.name}' for path in (dist / 'assets').iterdir()} - set(json.loads((dist / 'asset-allowlist.json').read_text()))
+    assert not extra, f'Delete these files of an old build. {extra}'
+
+
+
+@pytest.mark.parametrize('action,passes', [('camera', True), ('camera-preview', True), ('manual', False), ('pose', True)])
+def test_station_page_can_only_read_the_camera_and_the_pose(action, passes):
+    from anodizing_web.station3_proxy import safe_submission
+    assert bool(safe_submission('/api/calibration', dict(action=action))) is passes
+
+
+def test_log_shows_only_a_slow_request(tmp_path, monkeypatch, capsys):
+    get = Handler.do_GET
+    monkeypatch.setattr(Handler, 'do_GET', lambda self: (time.sleep(1.1 if 'slow' in self.path else 0), get(self)))
+    with Server(0, tmp_path / 'data') as server, running_console(server) as call:
+        call('/api/quick')
+        call('/api/slow?key=private')
+    assert re.findall('Slow request.*', capsys.readouterr().out) == ['Slow request: GET /api/slow took 1.1 s, status 404']
+
+
+def test_saved_boxes_proxy():
+    from anodizing_web.station3_proxy import allowed, safe_submission
+
+    path = '/api/calibration/scenes'
+    assert allowed('/api/calibration/files', '', 'GET') and not allowed('/api/calibration/files', '', 'POST')
+    assert allowed(path, '', 'GET')
+    assert not allowed(path, '', 'POST')
+    assert not allowed(path + '/other', '', 'GET')
+    for action in ('scene-replace', 'scene-delete', 'scene-rename', 'camera-save', 'camera-delete', 'tool-save', 'tool-delete'):
+        assert safe_submission('/api/calibration', dict(action=action))
+        assert not safe_submission('/api/teaching', dict(action=action))
+    for action in ('scene-copy', 'scene-move', 'plan', 'collect'):
+        assert not safe_submission('/api/calibration', dict(action=action))
+
+
+def test_console_passes_teaching_reads_but_no_motion():
+    from anodizing_web.station3_proxy import safe_submission
+    for action in ('simulate', 'read_tcp', 'configure', 'capture', 'teach', 'locate', 'save_location', 'capture_validation', 'review_validation'):
+        assert safe_submission('/api/teaching', dict(action=action))
+    for action in ('validate_move', 'return_observation', 'vertical_descent', None):
+        assert not safe_submission('/api/teaching', dict(action=action))
+    for action in ('prepare', 'review_repeat', 'read_travel', 'save_travel'):
+        assert safe_submission('/api/manual-pick-place', dict(action=action))
+    for action in ('PICK', 'PLACE', 'TRAVEL', 'REPEAT'):
+        assert not safe_submission('/api/manual-pick-place', dict(action=action))

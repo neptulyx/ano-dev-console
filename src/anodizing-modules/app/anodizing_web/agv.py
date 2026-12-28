@@ -22,7 +22,7 @@ ARGUMENTS = {
 ACK_RESET_INTERRUPTED = 'The quiet AGV check was interrupted. Stay at the e-stop and review the link before trying again.'
 
 
-CALL_ACK_UNAVAILABLE = 'A prior wired acknowledgement is unresolved. Ask a technician to recover the AGV link.'
+CALL_ACK_UNAVAILABLE = 'A prior wired acknowledgement is unresolved. Recover the AGV link.'
 
 
 DEVICE_STOP = 'AGV stopped by its own controls (remote/app/panel).'

@@ -5,7 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import OpenVue from 'openvue/config';
 import ConfirmationService from 'openvue/confirmationservice';
 import ToastService from 'openvue/toastservice';
-import App from '../../../calibration/src/anodizing-modules/operator-ui/App.vue';
+import App from '@station/StandaloneApp.vue';
 
 let app, listeners = [];
 function installBridge() {

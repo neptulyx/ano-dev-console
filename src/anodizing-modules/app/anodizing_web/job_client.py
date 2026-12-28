@@ -51,7 +51,7 @@ class DevModule(Client):
         scope = 'raw' if raw else 'read' if read else 'jobs'
         if route != 'stop' and scope not in self.scopes:
             raise ValueError('The client lacks the scope for this operation.')
-        if (route == 'reply' or route == 'submit' and (body or {}).get('type') in ('robot_step', 'robot_pick_place')) and 'robot' not in self.scopes:
+        if (route == 'reply' or route == 'submit' and (body or {}).get('type') in ('robot_step', 'robot_pick_place', 'pick_place_loop')) and 'robot' not in self.scopes:
             raise ValueError('This operation requires the robot scope.')
         if raw and body is None:
             raise ValueError('Raw commands require a POST body.')

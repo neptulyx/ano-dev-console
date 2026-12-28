@@ -1,7 +1,7 @@
 """Operator guidance for Katana AGV and Bluetooth refusals.
 
 Keep legacy executor strings at the boundary. The controller and its journals
-keep their original values, and unknown reasons remain visible to technicians.
+keep their original values, and unknown reasons remain visible.
 """
 import re
 from datetime import datetime, timezone
@@ -22,7 +22,7 @@ COPY = {
     'battery_history': (None, 'Wait for the IPC battery history to be available.', ('Battery history unavailable.',)),
     'gateway_unavailable': (
         "The IPC job gateway is unavailable.",
-        "Tell the technician to check the IPC gateway.",
+        "Check the IPC gateway.",
         ("Job gateway unavailable.",
          "The IPC HTTPS gateway is not ready.",
          "The job gateway is unavailable.", "The IPC job gateway is unavailable."),
@@ -38,8 +38,8 @@ COPY = {
          "executor_unreachable",),
     ),
     'adapter_no_link': (
-        "Katana's line Wi-Fi has no link.",
-        "Unplug the USB Wi-Fi dongle and plug it back in. If the link stays down for 1 minute, reboot Katana.",
+        "The line link is lost.",
+        "Check the network cable at Katana and at the line switch. If the link is still lost after 1 minute, restart Katana.",
         ("adapter_no_link",),
     ),
     'not_armed': (
@@ -96,19 +96,19 @@ COPY = {
     ),
     'low_battery_approval': (
         None,
-        "Refresh the AGV page and confirm again. Ask the technician to check IPC approval setup if it persists.",
+        "Refresh the AGV page and confirm again. Check IPC approval setup if it persists.",
         ("A current enrolled browser approval is required for the low-battery override.",
          "The IPC browser approval key is unavailable.",),
     ),
     'staff_stop_signer_unavailable': (
         "The IPC cannot verify staffed Stop approval.",
-        "Ask the technician to check the IPC browser approval key before enabling travel.",
+        "Check the IPC browser approval key before enabling travel.",
         ("Managed travel requires a working staffed Stop approval key.",
          "The IPC needs a working staffed Stop approval key before managed travel.",),
     ),
     'call_ack_unavailable': (
         None,
-        'Allow a pending reply to arrive. If the fault persists, have a technician cold-restart the AGV and IPC while safely stopped.',
+        'Allow a pending reply to arrive. If the fault persists, cold-restart the AGV and IPC while safely stopped.',
         (CALL_ACK_UNAVAILABLE,),
     ),
     'dev_ack_reset': (
@@ -223,6 +223,12 @@ COPY = {
          "Resume requires Pause.", "Check the AGV position.", "The AGV paused. Review the target.",
          "AGV feedback changed before the station call. Review the Stop and AGV.",),
     ),
+    'loop_review': (
+        None,
+        "Check the job and Arm state on Pick/place. Do not repeat an unconfirmed request.",
+        ("Check the loop lease and idle state.",
+         "Check the IPC Arm reply before you start the loop."),
+    ),
     'module_attestation': (
         None,
         "Review the current module on the AGV page and confirm Arm at the e-stop.",
@@ -260,6 +266,16 @@ COPY = {
         None,
         "Check the AGV status before you request another visit.",
         ("Wait for the AGV Stop to finish.",),
+    ),
+    'calibration_stage_access': (
+        "The console cannot access Calibration stages.",
+        "Check the browser enrollment. Check the stage client.",
+        ("Check enrollment and the stage client.",),
+    ),
+    'calibration_stage_command': (
+        "The Calibration stage command is missing or invalid.",
+        "Select a command in IPC Calibration stages.",
+        ("Select a stage command.",),
     ),
     'ipc_panel': (
         None,
@@ -360,7 +376,7 @@ COPY = {
     ),
     'operator_check_outcome_unknown': (
         None,
-        'Keep the AGV stopped. Ask a technician to restart the IPC and check the replay log.',
+        'Keep the AGV stopped. Restart the IPC and check the replay log.',
         ('Operator check outcome unknown, technician restart needed.',),
     ),
     'operator_check_review': (
@@ -373,7 +389,7 @@ COPY = {
          "Supply the reason for the operator check.",
          "The operator check contains an invalid step.",
          "The operator check contains invalid evidence.",
-         "The operator check is unavailable. Review status or call a technician.",
+         "The operator check is unavailable. Review status or check the saved records.",
          "The AGV feedback changed. Review the stopped station again.",
          "The stopped station changed. Review it before confirming.",),
     ),
@@ -409,13 +425,10 @@ COPY = {
     ),
     'station_visit_pending': (
         "The previous station visit is still retained.",
-        "Review and acknowledge its result, or complete its Operator check, before starting another call.",
-        ("Check the retained station visit against the IPC evidence.",
-         "Confirm the outcome of the retained station visit first.",
-         "Resolve the retained station visit before changing the job owner.",
+        "Wait for the IPC result. Complete the Operator check if the console requests it.",
+        ("Resolve the retained station visit before changing the job owner.",
          "Review the retained station visit before starting another.",
          "Review the previous station visit.",
-         "Acknowledge the previous station visit in the Dev console.",
          "The IPC panel visit evidence changed.",
          "Invalid IPC panel station visit.",),
     ),
@@ -432,7 +445,7 @@ COPY = {
     ),
     'bluetooth_disconnect_pending': (
         "Katana could not confirm Bluetooth disconnected. RS485 controls stay blocked.",
-        "Return to the Bluetooth page and check the session. Tell the technician if it stays blocked.",
+        "Return to the Bluetooth page and check the session. If it stays blocked, check the log.",
         ("Bluetooth disconnect is unconfirmed. The RS485 controls remain blocked.",),
     ),
     'bluetooth_wired_active': (
@@ -466,7 +479,7 @@ COPY = {
     ),
     'bluetooth_speed_conditions': (
         None,
-        "Verify the disarmed AGV and its fresh wired status. Ask the technician if the links or settings disagree.",
+        "Verify the disarmed AGV and its fresh wired status. Check the links and the settings if they disagree.",
         ("The AGV must be disarmed before Bluetooth speed maintenance.",
          "Bluetooth speed maintenance requires fresh wired feedback.",
          "Bluetooth speed maintenance requires stopped, zero-speed feedback without faults or obstacles.",
@@ -498,7 +511,7 @@ COPY = {
     ),
     'bluetooth_speed_unverified': (
         None,
-        "Keep the AGV disarmed and ask the technician to review the Bluetooth and IPC evidence.",
+        "Keep the AGV disarmed and review the Bluetooth and IPC evidence.",
         ("Bluetooth speed read-back needs review. Keep the AGV disarmed.",
          "The wired speed report does not match the Bluetooth speed read-back.",
          "Bluetooth recovery requires the previous or requested drive speed.",
@@ -507,12 +520,12 @@ COPY = {
     ),
     'bluetooth_profile': (
         "Katana needs the AGV's Bluetooth name or address in the private site profile.",
-        "Ask the technician to configure the AGV's Bluetooth identity.",
+        "Configure the AGV's Bluetooth identity.",
         ("Configure the AGV Bluetooth name or address in the private site profile.",),
     ),
     'bluetooth_ambiguous': (
         "More than one AGV matched the Bluetooth profile.",
-        "Ask the technician to set the intended AGV's address in the private site profile.",
+        "Set the intended AGV's address in the private site profile.",
         ("More than one AGV matches the site profile. Set its address.",),
     ),
     'bluetooth_not_found': (
@@ -527,7 +540,7 @@ COPY = {
     ),
     'bluetooth_unavailable': (
         "The Bluetooth settings service could not open.",
-        "Check the AGV's power and Bluetooth range. Tell the technician if it still fails.",
+        "Check the AGV's power and Bluetooth range. If it still fails, check the log.",
         ("AGV Bluetooth characteristics do not support settings transport.",
          "AGV Bluetooth settings service is unavailable.",
          "Bluetooth support is unavailable in the app environment.",
@@ -550,7 +563,7 @@ COPY = {
     ),
     'bluetooth_audit': (
         "Katana could not read or save Bluetooth maintenance evidence.",
-        "Tell the technician to check the private Bluetooth audit directory before making more changes.",
+        "Check the private Bluetooth audit directory before making more changes.",
         ("Could not open the private Bluetooth audit directory.",
          "Could not save the private Bluetooth byte log.",
          "Could not save the private Bluetooth settings snapshot or undo record.",
@@ -593,12 +606,12 @@ COPY = {
     ),
     'route_count': (
         None,
-        "Read settings and check the counts with the technician before making any route change.",
+        "Read settings and check the counts before making any route change.",
         (),
     ),
     'route_profile': (
         None,
-        "Ask the technician to check the vendor procedure for this controller profile.",
+        "Check the vendor procedure for this controller profile.",
         (),
     ),
     'route_clear_unconfirmed': (
@@ -608,7 +621,7 @@ COPY = {
     ),
     'wrong_transport': (
         "The requested transport or operation is unavailable on this installation.",
-        "Choose the Wired transport for the IPC executor, or ask the technician about available controls.",
+        "Choose the Wired transport for the IPC executor, or check the available controls.",
         ("AGV link is status-only.",
          "Connect the serial AGV on the AGV page before running a robot recipe.",
          "Only executor job controls are available on this installation.",
@@ -649,7 +662,7 @@ COPY = {
     ),
     'serial_setup': (
         None,
-        "Ask the technician to check the selected transport and Katana service configuration.",
+        "Check the selected transport and Katana service configuration.",
         ("Configure agv.wired_port before selecting Wired RS485.",
          "Serial connection requires pyserial.",
          "Serial permission denied. Log out and back in on the IPC, then select Connect.",
@@ -658,7 +671,7 @@ COPY = {
     ),
     'radio_setup': (
         None,
-        "Check the values in Link settings or ask the technician to check the site profile.",
+        "Check the values in Link settings or check the site profile.",
         (),
     ),
     'serial_link_lost': (
@@ -742,9 +755,10 @@ COPY = {
          "Teaching supervision ended. Check the robot.",),
     ),
     'stop_changed': (
-        "Stop, Pause, disarm, or lease expiry invalidated the reviewed controls.",
+        "Stop, Pause, Disarm or lease expiry cancelled the previous review.",
         "Refresh the AGV page and verify Stop and the current owner before trying again.",
-        ("AGV Stop or Pause cancelled the recipe. Check the line and start a new reviewed run.",
+        ("The hold or lease changed. Check status.",
+         "AGV Stop or Pause cancelled the recipe. Check the line and start a new reviewed run.",
          "Review the Stop generation before arming or submitting.",
          "Review the current Stop generation before confirming.",
          "Review the current Stop generation before holding.",
@@ -757,8 +771,9 @@ COPY = {
     ),
     'lease_unavailable': (
         None,
-        "Refresh the AGV page. Tell the technician if the executor stays unavailable.",
-        ("The controller lease expired or was fenced.",
+        "Refresh the AGV page. If the executor stays unavailable, check the log.",
+        ("The controller lease or staffed Stop approval expired.",
+         "The controller lease expired or was fenced.",
          "The controller lease expired before enabling the override.",
          "The controller lease expired or changed before dispatch.",
          "The module owner or lease changed before dispatch.",
@@ -832,7 +847,7 @@ COPY = {
     ),
     'protocol_incompatible': (
         "Katana and the IPC disagree about the job protocol or version.",
-        "Tell the technician to check the Katana and IPC software versions.",
+        "Check the Katana and IPC software versions.",
         ("Incompatible job type or version.",
          "The executor protocol is incompatible. Cached status is read-only and local control is unavailable.",
          "The executor Stop proof is incompatible. Control is read-only.",
@@ -846,8 +861,8 @@ COPY = {
     ),
     'journal_fault': (
         "A saved action, job or wire log is missing, unreadable, or could not be written.",
-        "Keep the AGV stopped and tell the technician to check the saved records.",
-        ("AGV wire logging failed. Please call a technician.",
+        "Keep the AGV stopped and check the saved records.",
+        ("AGV wire logging failed. Check the saved records.",
          "Invalid IPC panel history record.",
          "Invalid executor safety state.",
          "The IPC did not finish recording its previous safety state. Verify the AGV hold.",
@@ -883,7 +898,7 @@ COPY = {
     ),
     'executor_evidence': (
         "The IPC returned invalid or conflicting status or job evidence.",
-        "Keep the AGV stopped and tell the technician to check the executor evidence.",
+        "Keep the AGV stopped and check the executor evidence.",
         ("Contradictory PLC completion or measured dwell evidence.",
          "Executor Stop identity does not match the request.",
          "Executor job identity does not match the request.",
@@ -931,14 +946,14 @@ COPY = {
     ),
     'ipc_service_error': (
         "The IPC could not complete or confirm the request.",
-        "Check the AGV and page status before trying again. Tell the technician if the error persists.",
+        "Check the AGV and page status before trying again. If the error persists, check the log.",
         ("IPC device or storage unavailable.",
          "IPC executor refused the request.",
          "Interrupted IPC executor response.",),
     ),
     'invalid_request': (
         "Katana or the IPC could not accept the requested action or value.",
-        "Reload the page and use the displayed controls. Tell the technician if it happens again.",
+        "Reload the page and use the displayed controls. If it happens again, check the log.",
         ("An executor step must be a positive integer.",
          "Choose Arm or Disarm.",
          "Choose Calibration Stop.",
@@ -994,7 +1009,7 @@ COPY = {
     ),
     'service_configuration': (
         "The IPC service configuration is incomplete.",
-        "Tell the technician to check the executor setup.",
+        "Check the executor setup.",
         ("Automatic calibration is disabled on this service.",
          "Choose a different display source port.",
          "Choose a fixed executor port.",
@@ -1047,7 +1062,7 @@ COPY = {
     ),
     'wired_settings_unavailable': (
         None,
-        "Ask the technician to check the IPC gateway.",
+        "Check the IPC gateway.",
         ("The IPC job gateway is unavailable for this action.",
          "This action requires the IPC job gateway.",
          "Setting speed requires a reviewed IPC job gateway action.",
@@ -1105,9 +1120,19 @@ COPY = {
 }
 EXACT_CODES = {reason: code for code, (_, _, reasons) in COPY.items() for reason in reasons}
 
+# Keep the other replies in these groups, including instructions to check the AGV hold.
+LEASE_MESSAGES = {
+    "No current module lease matches this request. Claim ownership first.":
+        "The module has no lease for this request. Claim ownership first.",
+    "The module owner or lease changed. Review the AGV page before arming.":
+        "The module owner or lease changed. Review the AGV page before you select Arm.",
+    "The controller lease expired or was fenced.": "The lease expired or the IPC blocked control.",
+    "The executor control lease is unavailable.": "The IPC cannot give you a lease.",
+}
+
 # Legacy replies with live values. Match their full shape so new codes surface.
 VALUE_CODES = {
-    "adapter_no_link": re.compile(r"AGV link lost\. Katana's line Wi-Fi .*"),
+    "adapter_no_link": re.compile(r"AGV link lost\. (?:Katana's line Wi-Fi|Check the network cable) .*"),
     "executor_unreachable": re.compile(r"AGV link lost\. The IPC on the AGV is not answering\..*"),
     "station_range": re.compile(r"Choose a station in the learned range \([^)]+\) with station-call mode enabled\. The request was for station \d+, mode [^.]+\.|Choose a learned station from 1 to \d+\.|AGV station \d+ is not learned\. Check the AGV route\."),
     "agv_fault": re.compile(r"Clear AGV fault .+ before manual travel\.|AGV fault .+: .+\. Check the AGV\."),
@@ -1137,14 +1162,20 @@ def describe(error, state=None):
     if code is None:
         code = next((name for name, pattern in VALUE_CODES.items() if pattern.fullmatch(error)), None)
     if code is None:
-        return dict(code=error, message=f'Reason reported: {error.rstrip(".")}.', hint='Tell the technician.')
+        return dict(code=error, message=f'Reason reported: {error.rstrip(".")}.', hint='Check the log.')
     state = state or {}
     report = state.get('status') or {}
     health = state.get('executor_health') or {}
     if code == 'serial_link_lost' and health.get('wired_link_managed') is True:
         code = 'wired_feedback_lost'
     message, hint, _ = COPY[code]
-    if code == 'station_range':
+    if error in LEASE_MESSAGES:
+        message = LEASE_MESSAGES[error]
+    elif error in EXACT_CODES and ' lease' in error and (code in (
+            'wired_action_changed', 'loop_review', 'lease_unavailable', 'owner_changed')
+            or error == 'The hold or lease changed. Check status.'):
+        message = error
+    elif code == 'station_range':
         station = re.search(r'The request was for station (\d+), mode ([^.]+)', error)
         raw = report.get('max_stations')
         maximum = station_limit(raw)

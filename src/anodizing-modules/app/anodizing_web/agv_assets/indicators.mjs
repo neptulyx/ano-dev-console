@@ -14,6 +14,17 @@ const sec = n => `${Math.max(0, Math.round(n))} s`;
 const valid = n => Number.isFinite(n) && n >= 0;
 const fraction = (n, max) => Math.min(1, Math.max(0, n / max));
 
+export function controllerName(owner) {
+  if (!owner) return 'None';
+  if (['agv-page', 'dev-console', 'dev-console-robot', 'calibration'].includes(owner)) return 'Dev console';
+  return owner === 'operator-ui' ? 'Operator UI' : owner;
+}
+
+export function leaseTime(remaining) {
+  if (!Number.isFinite(remaining)) return '—';
+  return remaining > 0 ? sec(Math.max(1, remaining)) + ' left' : 'Expired';
+}
+
 function timed(value, limit, late, label) {
   if (!valid(value) || !Number.isFinite(limit) || limit <= 0) return { label: label ?? '—', tone: 'unknown' };
   return {
@@ -36,15 +47,12 @@ export function indicatorModels(state, report, age, elapsed) {
     report?.stopped === false || Math.abs(report?.actual_speed_m_h) > 0;
   const dataLimit = active ? state.feedback_active_limit_s : state.feedback_idle_limit_s;
   const lease = valid(state.lease_remaining_s) ? Math.max(0, state.lease_remaining_s - elapsed) : null;
-  const heartbeat = valid(state.heartbeat_age_s) ? state.heartbeat_age_s + elapsed : null;
   const arm = valid(state.arm_confirmation_remaining_s) ? Math.max(0, state.arm_confirmation_remaining_s - elapsed) : null;
   const trip = state.trip;
   const meters = {
-    data: timed(age, dataLimit, 1.5, valid(age) ? sec(age) + ' old' : '—'),
-    heartbeat: timed(heartbeat, state.lease_limit_s, state.heartbeat_interval_s + .5,
-      valid(heartbeat) ? sec(heartbeat) : '—'),
-    lease: timed(lease === null ? null : state.lease_limit_s - lease, state.lease_limit_s,
-      state.heartbeat_interval_s + .5, lease > 0 ? sec(lease) + ' left' : lease === 0 ? 'expired' : '—'),
+    data: timed(age, dataLimit, active ? 2 : 5, valid(age) ? sec(age) + ' ago' : '—'),
+    lease: !state.owner ? null : timed(lease === null ? null : state.lease_limit_s - lease, state.lease_limit_s,
+      state.lease_limit_s - 5, leaseTime(lease)),
     arm: arm === null ? null : timed(state.arm_confirmation_limit_s - arm, state.arm_confirmation_limit_s,
       state.arm_confirmation_limit_s * .8, sec(arm) + ' left'),
     battery: batteryMeter(state, report),
@@ -152,8 +160,10 @@ export function obstacleReported(report) {
 }
 
 const STOP_REASON = {
-  operator_stop: 'Operator Stop', raw_stop: 'Raw halt', controller_lease_expired: 'Controller lease expired',
-  module_heartbeat_expired: 'Module heartbeat expired', raw_grant_expired: 'Raw grant expired',
+  ur_emergency_stop: 'UR10e emergency stop', ur_protective_stop: 'UR10e protective stop',
+  ur_feedback_lost: 'UR10e safety feedback lost',
+  operator_stop: 'Operator Stop', raw_stop: 'Raw halt', controller_lease_expired: 'Lease expired',
+  module_heartbeat_expired: 'No signal from the module', raw_grant_expired: 'Raw grant expired',
   link_gap: 'AGV feedback gap', agv_obstacle: 'AGV obstacle', agv_fault: 'AGV fault',
   no_arrival: 'No arrival in time', no_acknowledgement: 'AGV did not acknowledge the call',
   travel_gate: 'Travel safety check', low_battery: 'AGV battery below travel floor',

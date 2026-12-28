@@ -5,7 +5,8 @@ Bluetooth tools. The AGV page sends station calls and software Stop to the IPC.
 The IPC executes the hardware jobs.
 
 The calibration submodule supplies the Calibration, Teaching, and Pick/place
-pages. The Dev console serves these pages on the same port as the AGV page.
+pages. The console builds these pages as tabs. Enroll the browser to open them.
+The station proxy sends their requests to the IPC through `ANODIZING_STATION3_SOCKET`.
 
 ## Start the console
 
@@ -23,12 +24,10 @@ pages. The Dev console serves these pages on the same port as the AGV page.
 
 3. On the local computer, open port 8870 at `/dev/`. Select a page.
 
-Without a gateway, the console shows the IPC as unavailable. You can still use
-the calibration pages for local simulation.
+Without a gateway, the console shows the IPC as unavailable. For local simulation,
+use the standalone calibration service.
 
 See the [Dev console manual](docs/MANUAL.md) for setup and tests.
-See the [split record](docs/SPLIT.md) for the file destinations and the Katana
-deployment requirements.
 
 The other repositories are ur10e-vision-calibration-full and the IPC executor
 repo.
