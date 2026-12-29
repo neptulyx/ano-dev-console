@@ -14,20 +14,23 @@ beforeEach(() => localStorage.clear());
 
 it('shows the interrupted job after reload and binds Continue to the saved parameters', async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-  const params = { project: 'Left', place_project: 'Right', station_a: 2, station_b: 3, tank_a: 5, tank_b: 6, transfers: 3 };
+  const params = { project: 'Left', place_project: 'Right', station_a: 2, station_b: 3, tank_a: 5, tank_b: 6, transfers: 3, final_approach_mm: 50, contact_force_n: 23, contact_extra_mm: 4 };
   const job = { job_id: 'last', state: 'done', outcome: 'failed', result: { reason: 'Travel fault' },
-    checkpoint: { loop: { source: 'B', target: 'A', step: 'station', completed: 1, reply: 'Tight', item_state: 'unknown' } } };
+    checkpoint: { loop: { source: 'B', target: 'A', step: 'station', completed: 1, reply: 'Tight', item_state: 'unknown',
+      contact: { operation: 'PICK', reason: 'limit', height_mm: -4 } } } };
   const agv = reactive({ state: { pick_place_loop: { params, job }, job_gateway: true, loop_available: true,
     owner: 'dev-console-robot', module_lease_id: 'review', module_arm_enrolled: true, stop_unconfirmed: true },
     freshReport: { stopped: true, actual_speed_m_h: 0 }, armReason: '', feedback: vi.fn(), post: vi.fn() });
   const wrapper = mount(PickLoop, { props: { agv }, global: { plugins: [OpenVue] } });
   await flushPromises();
-  for (const text of ['Left', 'Right', 'Tank 6', 'Station 3', 'Travel fault', 'Tight', '1/3', 'unknown']) expect(wrapper.text()).toContain(text);
+  for (const text of ['Left', 'Right', 'Tank 6', 'Station 3', 'Travel fault', 'Tight', '1/3', 'unknown', 'limit · -4 mm']) expect(wrapper.text()).toContain(text);
   const button = () => wrapper.get('[data-ui="loop.continue"]');
   expect(button().element.disabled).toBe(true);
   Object.assign(agv.state, { stop_unconfirmed: false, latest_job_id: 'travel', latest_work_id: 'last' });
   await flushPromises();
   await button().trigger('click');
+  expect(wrapper.get('[data-ui="agv.arm.attestation"]').text()).toContain('Final approach 50 mm');
+  expect(wrapper.get('[data-ui="agv.arm.attestation"]').text()).toContain('23 N');
   await wrapper.get('#module-arm-operator').setValue('operator');
   await wrapper.get('[data-ui="agv.arm.confirm"]').trigger('click');
   expect(agv.post).toHaveBeenCalledTimes(1);
@@ -350,12 +353,34 @@ it('picks and places back at one tank with one project', async () => {
   wrapper.findComponent({ name: 'ProjectChoice' }).vm.$emit('choose', 'A');
   wrapper.findComponent({ name: 'BoxChoice' }).vm.$emit('choose', 'scene.json');
   await flushPromises();
+  await wrapper.get('[data-ui="loop.more"]').trigger('click');
+  const toggle = '[data-ui="loop.contact"]';
+  const force = '[data-ui-key="contactForce"]', depth = '[data-ui-key="contactExtra"]';
+  expect(wrapper.find(force).exists()).toBe(false);
+  await wrapper.get(toggle).setValue(true);
+  expect(wrapper.get(force).element.value).toBe('20');
+  expect(wrapper.get(depth).element.value).toBe('5');
+  await wrapper.get(force).setValue('26');
+  await wrapper.get(depth).setValue('6');
+  await wrapper.get('[data-ui-key="finalApproach"]').setValue('50');
+  await wrapper.get('[data-ui="loop.more"]').trigger('click');
+  expect(wrapper.text()).toContain('Force mode is on.');
+  expect(JSON.parse(localStorage.getItem('ano-loop-setup')).finalApproach).toBe('50');
   await wrapper.get('[data-ui="loop.start"]').trigger('click');
   await wrapper.get('#module-arm-operator').setValue('operator');
   await wrapper.get('[data-ui="agv.arm.confirm"]').trigger('click');
   expect(agv.post.mock.calls.at(-1)[0].module_attestation.loop.params).toMatchObject({
-    project: 'A', place_project: 'A', station_a: 2, station_b: 2, tank_a: 1, tank_b: 1, collision_scene: 'scene.json', speed_mm_s: 10, item_speed_mm_s: 10, fast_speed_mm_s: 30, item_height_mm: 100 });
+    project: 'A', place_project: 'A', station_a: 2, station_b: 2, tank_a: 1, tank_b: 1, collision_scene: 'scene.json', speed_mm_s: 10, item_speed_mm_s: 10, fast_speed_mm_s: 30, final_approach_mm: 50, item_height_mm: 100,
+    contact_force_n: 26, contact_extra_mm: 6 });
   wrapper.unmount();
+  const page = mount(PickLoop, { props: { agv }, global: { plugins: [OpenVue] } });
+  await flushPromises();
+  await page.get('[data-ui="loop.more"]').trigger('click');
+  expect(page.get(toggle).element.checked).toBe(false);
+  await page.get(toggle).setValue(true);
+  expect(page.get(force).element.value).toBe('26');
+  expect(page.get(depth).element.value).toBe('6');
+  page.unmount();
 });
 
 it('keeps the Teaching project and single PICK when the operator reloads before editing', async () => {

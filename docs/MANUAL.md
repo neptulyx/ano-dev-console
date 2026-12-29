@@ -105,13 +105,26 @@ The station proxy supplies project data only for this loop. It cannot start moti
    Teaching and Pick/place show the saved board position. The camera moves the tank box for the job.
    **More settings** shows the workspace limits. The UR10e checks its own joint limits.
    The IPC switches on the 24 V of the gripper by itself. If the UR10e refuses, set it on the pendant.
-   Enter 1 to 100 transfers. The maximum speeds are 100 mm/s (vertical) and 22 degrees/s (joints). The arm goes to the item height plus 100 mm above the end position. It moves at the fast vertical speed to 100 mm above the end position. The last 100 mm have one speed without an item and one speed with an item.
+   Enter 1 to 100 transfers. The maximum speeds are 100 mm/s (vertical) and 22 degrees/s (joints). The arm goes to the item height plus 100 mm above the end position. In **More settings**, set **Final approach (mm)** to 20 to 100. The page saves the value. The default is 100.
+   The arm uses the final speeds for this distance on the last descent and the first lift.
+   Set one speed with an item and one without an item. The arm uses the fast speed above this part.
+   For PICK, the gripper closes fully after the first lift. For PLACE, it opens halfway before the final approach.
+   To find the slot by touch, open **More settings**. Select **Force mode on the last descent**.
+   Set **Contact force (N)** to 10 to 60. The default is 20.
+   Set **Extra depth (mm)** to 0 to 20 below the taught height. The default is 5.
+   The page saves both numbers. Each time you load the page, force mode is off.
+   When it is on, **Force mode is on.** stays next to Start.
+   **Continue** uses the saved job settings, including force mode.
 4. Go to the e-stop. In Dev mode, turn on **Arm**. With Dev mode off, press **Select robot control** if necessary.
 5. Press **Start** for a loop. For a single job, press **PICK only if the gripper is empty** or **PLACE only if the gripper holds the item**.
    In Dev mode, motion starts now. With Dev mode off, enter your name. Press **Confirm and Arm** for each job.
    Your Arm approval covers all PLC permits for the job. After success the IPC disarms.
    In Dev mode the page switch stays on for its 10 minutes. While it is on, **Start** can run another job.
-   A Stop or interruption clears the switch. **Continue** needs a new approval.
+   A Stop or interruption clears the Arm switch. **Continue** needs a new approval.
+   In force mode, the arm stops briefly 20 mm above the taught height. It then moves down at up to 10 mm/s.
+   The result shows **contact** or **limit** and the height from the taught point.
+   A minus sign means below the point. Both results start the usual gripper step.
+   The first lift starts at the actual height. If the path below the point is too short, reduce **Extra depth**.
 
 With two projects, the AGV first drives to station A if it is not there. The IPC picks at A, calls station B and places the item at B.
 Each completed transfer reverses the direction. With one project, the AGV first drives to its station if it is not there. Then it stays parked. The IPC disarms and releases control at the limit.

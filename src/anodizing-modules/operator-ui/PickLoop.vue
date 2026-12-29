@@ -2,6 +2,7 @@
 import { cameraLabel } from '@station/cameraLabel';
 import { computed, watch, reactive, ref } from 'vue';
 import Button from 'openvue/button';
+import ToggleSwitch from 'openvue/toggleswitch';
 import InputText from 'openvue/inputtext';
 import Select from 'openvue/select';
 import Disclosure from './Disclosure.vue';
@@ -32,7 +33,8 @@ async function chooseBoxes(path) {
   await readBoxes();
 }
 const loopKey = 'ano-loop-setup';
-const form = reactive({ ...boundsDefaults, verticalSpeed: '10', itemSpeed: '10', fastSpeed: '30', itemHeight: '100', scene: stored('ano-manual-scene'), transfers: '1', A: '', B: '', only: '', item: '', ...draft, ...savedObject(loopKey) });
+const forceMode = ref(false);
+const form = reactive({ ...boundsDefaults, contactForce: '20', contactExtra: '5', verticalSpeed: '10', itemSpeed: '10', fastSpeed: '30', finalApproach: '100', itemHeight: '100', scene: stored('ano-manual-scene'), transfers: '1', A: '', B: '', only: '', item: '', ...draft, ...savedObject(loopKey) });
 watch(form, values => {
   Object.assign(draft, values);
   store(loopKey, JSON.stringify(values));
@@ -114,7 +116,10 @@ const itemReport = computed(() => {
 const steps = { station: 'AGV trip', pick: 'PICK', place: 'PLACE', done: 'Complete' };
 const fieldHint = {
   jointSpeed: 'Speed for a joint move.', itemHeight: 'Height above the end position for the item.',
-  fastSpeed: 'Speed before the last 100 mm.', verticalSpeed: 'Speed with the gripper empty.',
+  contactForce: 'Enter 10 to 60.',
+  contactExtra: 'Enter 0 to 20 below the taught height.',
+  finalApproach: 'Enter 20 to 100. Use this distance for the last descent and the first lift.',
+  fastSpeed: 'Speed above the final approach.', verticalSpeed: 'Speed with the gripper empty.',
   itemSpeed: 'Speed with an item in the gripper.', workMin: 'Lowest X, Y and Z in order.', workMax: 'Highest X, Y and Z in order.',
 };
 const modes = [{ value: 'PICK', label: 'Single PICK' }, { value: 'PLACE', label: 'Single PLACE' }, { value: 'LOOP', label: 'Loop' }];
@@ -125,16 +130,16 @@ const start = computed(() => elsewhere.value + (({ PICK: 'PICK only if the gripp
 const travel = computed(() => {
   const station = agv.freshReport?.station_arrival === true && agv.freshReport.current_station;
   if (!station) return { reason: 'The AGV must stand at a station. Check Stations & move on AGV.' };
-  if (!plan.value.params) return { reason: 'Select the teaching and Tool box for this move.' };
-  const { project, speed_mm_s, item_speed_mm_s } = plan.value.params;
+  if (!setup.value.params) return { reason: 'Select the teaching and Tool box for this move.' };
+  const { project, speed_mm_s, item_speed_mm_s } = setup.value.params;
   // After an interrupted job the gripper can hold the item of that job, not of the new setup.
-  const load = interrupted.value && !later.value && run.value.params.item_height_mm != null ? run.value.params : plan.value.params;
+  const load = interrupted.value && !later.value && run.value.params.item_height_mm != null ? run.value.params : setup.value.params;
   const atStation = projects.value.find(row => row.station === station && row.tank)?.project;
   // The page does not know if the gripper holds an item.
   return { params: { pose: 'travel', station, project: atStation || project, ...limits(), collision_scene: load.collision_scene,
     item_height_mm: load.item_height_mm, ...(load.item_box && { item_box: load.item_box }), speed_mm_s: Math.min(speed_mm_s, item_speed_mm_s) } };
 });
-const plan = computed(() => {
+const setup = computed(() => {
   const [a, b] = [form.A, !only.value && form.B || form.A].map(name => projects.value.find(row => row.project === name));
   if (![a, b].every(row => Number.isInteger(row?.station) && row.station >= 2 && Number.isInteger(row.tank) && row.tank > 0)
       || a.project !== b.project && (a.station === b.station || a.tank === b.tank)) {
@@ -145,6 +150,7 @@ const plan = computed(() => {
     return { params: { project: a.project, place_project: b.project, station_a: a.station, tank_a: a.tank,
       station_b: b.station, tank_b: b.tank, transfers: only.value ? 1 : range(form.transfers, 1, 100, 'transfers', true), ...(only.value && { only: only.value }),
       ...(itemBox.value && { item_box: itemBox.value }), ...limits(), speed_mm_s: range(form.verticalSpeed, 1, 100, 'vertical speed without item in mm/s'),
+      final_approach_mm: range(form.finalApproach, 20, 100, 'final approach in mm'),
       item_speed_mm_s: range(form.itemSpeed, 1, 100, 'vertical speed with item in mm/s'),
       fast_speed_mm_s: range(form.fastSpeed, 1, 100, 'fast vertical speed in mm/s'), item_height_mm: range(form.itemHeight, 0, 1200, 'item height in mm'), reuse_taught_offset: true, operator_path_approved: true,
       tcp_confirmed: true, held_envelope_confirmed: true } };
@@ -152,7 +158,17 @@ const plan = computed(() => {
     return { reason: problem.message };
   }
 });
-const views = computed(() => previews(plan.value.params ?? {}));
+const plan = computed(() => {
+  if (!forceMode.value || !setup.value.params) return setup.value;
+  try {
+    return { params: { ...setup.value.params,
+      contact_force_n: range(form.contactForce, 10, 60, 'contact force in N'),
+      contact_extra_mm: range(form.contactExtra, 0, 20, 'extra depth in mm') } };
+  } catch (problem) {
+    return { reason: problem.message };
+  }
+});
+const views = computed(() => previews(setup.value.params ?? {}));
 const boxLimits = reactive(new Map());
 const boxReason = computed(() => views.value.map(row => boxLimits.get(row.project)).find(Boolean));
 </script>
@@ -200,6 +216,9 @@ const boxReason = computed(() => views.value.map(row => boxLimits.get(row.projec
     </div>
     <div v-if="run" class="run-status" :class="{ interrupted }" role="status">
       <p><strong>{{ run.params.pose ? POSES[run.params.pose] : run.params.only ? 'Single ' + run.params.only : 'Loop' }}</strong> · {{ job?.outcome || job?.state || 'Check the IPC for the job result.' }}</p>
+      <p v-if="run.params.contact_force_n">Job with force mode · Contact force {{ run.params.contact_force_n }} N · Extra depth {{ run.params.contact_extra_mm ?? 5 }} mm</p>
+      <p v-if="step?.contact">{{ step.contact.operation }} · {{ step.contact.reason }} · {{ step.contact.height_mm }} mm from the taught height</p>
+      <p v-if="!run.params.pose">Final approach · {{ run.params.final_approach_mm ?? 100 }} mm</p>
       <p v-if="jobReason" class="font-semibold">{{ jobMessage(jobReason) }}</p>
       <p v-if="!run.params.pose">Last gripper reply · {{ step?.reply || 'No reply' }}<template v-if="step?.reply && lastGrip"> at station {{ lastGrip }}</template>. {{ itemReport }}</p>
       <p v-if="interrupted">If necessary, press Move to travel pose.
@@ -229,15 +248,22 @@ const boxReason = computed(() => views.value.map(row => boxLimits.get(row.projec
       <p v-if="reportId" :id="reportId">Job number · {{ run.job_id || job.job_id }}</p>
       <div class="grid items-end gap-3 md:grid-cols-3">
         <label v-for="[key, label] in [boundsFields[3], ['fastSpeed', 'Fast vertical speed (mm/s, maximum 100)'],
-          ['verticalSpeed', 'Last 100 mm without item (mm/s, maximum 100)'], ['itemSpeed', 'Last 100 mm with item (mm/s, maximum 100)'], ...boundsFields.slice(1, 3)]" :key="key" class="grid">
+          ['finalApproach', 'Final approach (mm)'],
+          ['verticalSpeed', 'Final speed without item (mm/s, maximum 100)'], ['itemSpeed', 'Final speed with item (mm/s, maximum 100)'], ...boundsFields.slice(1, 3)]" :key="key" class="grid">
           {{ label }}<InputText data-ui="loop.input" :data-ui-key="key" v-model="form[key]" /><small>{{ fieldHint[key] }}</small>
+        </label>
+      </div>
+      <div class="grid items-center gap-3 md:grid-cols-3">
+        <div class="flex items-center gap-2"><ToggleSwitch input-id="loop-contact" :pt="{ input: { 'data-ui': 'loop.contact' } }" v-model="forceMode" class="shrink-0" /><label for="loop-contact">Force mode on the last descent</label></div>
+        <label v-for="[key, label] in forceMode ? [['contactForce', 'Contact force (N)'], ['contactExtra', 'Extra depth (mm)']] : []" :key="key" class="grid">
+          {{ label }}<InputText data-ui="loop.contact.input" :data-ui-key="key" v-model="form[key]" /><small>{{ fieldHint[key] }}</small>
         </label>
       </div>
     </Disclosure>
     <SidePanel><div class="grid gap-2">
       <p v-if="!agv.state.loop_available">The IPC Pick/place service is unavailable. Check the IPC link on AGV.</p>
       <p v-else-if="agv.state.operator_check">Open AGV. Complete Operator check.</p>
-      <AgvOwnership v-else full :agv="agv" :loop="{ ...plan, reason: plan.reason || boxReason, resume, start, pose: travel, savedAction, savedTool }" />
+      <AgvOwnership v-else full :agv="agv" :loop="{ ...plan, forceMode, reason: plan.reason || boxReason, resume, start, pose: travel, savedAction, savedTool }" />
       <p v-if="agv.stale || agv.serviceError || agv.state.executor_reachable === false">No current report. Check the IPC link on AGV.</p>
       <p v-if="job?.state === 'running' && run.params.tank_a" :aria-details="reportId">
         <template v-if="run.params.only">{{ run.params.only }} · Tank {{ run.params.tank_a }}</template>

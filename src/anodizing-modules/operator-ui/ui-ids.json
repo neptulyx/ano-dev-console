@@ -965,6 +965,16 @@
     "description": "Approves loop movement for this page in Dev mode."
   },
   {
+    "id": "loop.contact",
+    "description": "Use force mode on the last descent",
+    "component": "PickLoop.vue"
+  },
+  {
+    "id": "loop.contact.input",
+    "description": "Force mode setting",
+    "component": "PickLoop.vue"
+  },
+  {
     "id": "loop.continue",
     "description": "Review the interrupted step",
     "component": "AgvOwnership.vue"

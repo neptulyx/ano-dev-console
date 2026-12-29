@@ -303,8 +303,9 @@ async function requestArm(event) {
           <label for="loop-arm"><ToggleSwitch input-id="loop-arm" :pt="{ input: { 'data-ui': 'loop.arm' } }" :model-value="pageArmed" @update:model-value="setArm" /> {{ pageArmed ? 'Disarm' : 'Arm' }}</label>
           <small>Arm permits motion. You are at the e-stop. The path and doors are clear. The TCP and Tool box are correct. For an AGV trip, the tanks are clear and the equipment is off.</small>
         </div>
-        <small v-if="loop.resume" class="saved-step"><strong>{{ loop.savedAction }}</strong><template v-if="loop.savedTool"> · Boxes {{ loop.savedTool }}</template></small>
+        <small v-if="loop.resume" class="saved-step"><strong>{{ loop.savedAction }}<template v-if="loop.resume.contact_force_n"> · Continue with force mode. {{ loop.resume.contact_force_n }} N · {{ loop.resume.contact_extra_mm ?? 5 }} mm</template></strong><template v-if="loop.savedTool"> · Boxes {{ loop.savedTool }}</template></small>
         <OperatorButton v-if="loop.resume" :motion="oneStep" fluid id="continue" data-ui="loop.continue" label="Continue" :why="continueWhy" :why-id="continueWhy && continueWhy === startWhy ? startWhyId || 'agv-start-why' : undefined" @press="startLoop(loop.resume)" />
+        <strong v-if="loop.forceMode">Force mode is on.{{ oneStep && loop.params ? ` ${loop.params.contact_force_n} N · ${loop.params.contact_extra_mm} mm` : '' }}</strong>
         <OperatorButton :motion="oneStep" fluid id="start" data-ui="loop.start" :label="loop.start || 'Start'" :why="startWhy" :why-id="startWhyId" @press="startLoop(loop.params)" />
         <OperatorButton v-if="loop.pose" :motion="oneStep" fluid id="travel-pose" data-ui="loop.travel" label="Move to travel pose" :why="poseWhy" :why-id="poseWhyId" @press="startLoop(loop.pose.params)" />
         <div v-if="loop.pose" class="grid grid-cols-2 gap-2" role="group" aria-label="Gripper">
@@ -341,7 +342,8 @@ async function requestArm(event) {
             B · {{ nameOf(armConfirmation.plan.params.place_project) }} · Station {{ armConfirmation.plan.params.station_b }} · Tank {{ armConfirmation.plan.params.tank_b }}
             · Transfers {{ armConfirmation.plan.params.transfers }}
           </template>
-          · Boxes {{ nameOf(armConfirmation.plan.params.collision_scene) }} · Item {{ armConfirmation.plan.params.item_height_mm }} mm · Vertical {{ armConfirmation.plan.params.fast_speed_mm_s }} mm/s, last 100 mm {{ armConfirmation.plan.params.speed_mm_s }} mm/s, with item {{ armConfirmation.plan.params.item_speed_mm_s ?? armConfirmation.plan.params.speed_mm_s }} mm/s
+          · Boxes {{ nameOf(armConfirmation.plan.params.collision_scene) }} · Item {{ armConfirmation.plan.params.item_height_mm }} mm · Vertical {{ armConfirmation.plan.params.fast_speed_mm_s }} mm/s · Final approach {{ armConfirmation.plan.params.final_approach_mm ?? 100 }} mm · Without item {{ armConfirmation.plan.params.speed_mm_s }} mm/s, with item {{ armConfirmation.plan.params.item_speed_mm_s ?? armConfirmation.plan.params.speed_mm_s }} mm/s
+          <template v-if="armConfirmation.plan.params.contact_force_n"> · Force mode is on. Contact force {{ armConfirmation.plan.params.contact_force_n }} N · Extra depth {{ armConfirmation.plan.params.contact_extra_mm ?? 5 }} mm</template>
         </p>
         <template v-else-if="robotArm">
           <label for="module-arm-station">Station number · where the AGV stands</label>

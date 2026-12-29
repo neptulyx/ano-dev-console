@@ -7,7 +7,7 @@ Use the ID when requesting a UI change, for example “make `agv.stop` bigger”
 Select one item in a repeated control by its key, for example `[data-ui="agv.call.station"][data-ui-key="2"]`.
 Some keys identify records or choices from the current data. OpenVue select options use `select.option` and the option value.
 
-236 registered IDs.
+238 registered IDs.
 
 | ID | Description | Source |
 | --- | --- | --- |
@@ -204,6 +204,8 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `layout.sidebar` | Topbar navigation links | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
 | `loop.action` | Select PICK and PLACE or a single step | [PickLoop.vue](PickLoop.vue) |
 | `loop.arm` | Approves loop movement for this page in Dev mode. | [AgvOwnership.vue](AgvOwnership.vue) |
+| `loop.contact` | Use force mode on the last descent | [PickLoop.vue](PickLoop.vue) |
+| `loop.contact.input` | Force mode setting | [PickLoop.vue](PickLoop.vue) |
 | `loop.continue` | Review the interrupted step | [AgvOwnership.vue](AgvOwnership.vue) |
 | `loop.force` | Show the force at the tool | [PickLoop.vue](PickLoop.vue) |
 | `loop.gripper` | Open or close the gripper. The arm does not move | [AgvOwnership.vue](AgvOwnership.vue) |
