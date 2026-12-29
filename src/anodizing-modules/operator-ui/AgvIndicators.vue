@@ -12,7 +12,7 @@ const meters = computed(() => indicatorModels({
 const strip = computed(() => stationStrip(agv.freshReport, agv.state.station_profile?.turn_segments));
 const obstacle = computed(() => obstacleReported(agv.freshReport));
 const rows = { link: 'Link', owner: 'Control', data: 'Last report', lease: 'Lease', battery: 'Battery', arm: 'Arm time',
-  trip: 'Trip time', progress: 'Watchdog' };
+  trip: 'Trip time', progress: 'Progress' };
 const vMeter = { mounted: paint, updated: paint };
 const vStations = { mounted: paintStrip, updated: paintStrip };
 function paint(element, { value }) { paintMeter(element, value); }
@@ -21,12 +21,12 @@ function paintStrip(element, { value }) { paintStations(element, value); }
 
 <template>
   <div class="agv-diagnostics grid min-w-0 gap-1 text-sm" aria-label="AGV diagnostics">
-    <p :class="{ invisible: !obstacle }" class="agv-obstacle text-lg">⚠ Obstacle</p>
-    <p :class="{ invisible: !strip?.slowing }" class="text-amber-700 dark:text-amber-300">Slowing</p>
+    <p v-if="obstacle" class="agv-obstacle text-lg">⚠ Obstacle</p>
+    <p v-if="strip?.slowing" class="text-amber-700 dark:text-amber-300">Slowing</p>
     <div v-for="(label, name) in rows" :key="name" class="agv-diagnostic" :class="{ 'agv-diagnostic-detail': name === 'trip' || name === 'progress' }">
       <span>{{ label }}</span>
-      <span v-if="name === 'link'" class="truncate">{{ agv.connectionLabel?.replace('AGV link: ', '') }}</span>
-      <span v-else-if="name === 'owner'" class="truncate">{{ controllerName(agv.state.owner) }}</span>
+      <span v-if="name === 'link'">{{ agv.connectionLabel?.replace('AGV link: ', '') }}</span>
+      <span v-else-if="name === 'owner'">{{ controllerName(agv.state.owner) }}</span>
       <span v-else v-meter="meters[name]" class="agv-meter"></span>
     </div>
     <div v-stations="strip" class="agv-stations" role="group" aria-label="Station progress"></div>
@@ -34,21 +34,21 @@ function paintStrip(element, { value }) { paintStations(element, value); }
 </template>
 
 <style>
-.agv-diagnostics { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: .75rem; }
+.agv-diagnostics { grid-template-columns: minmax(0, 1fr); margin-bottom: .5rem; }
 .agv-diagnostics > :is(.agv-stations, .agv-diagnostic-detail) { grid-column: 1 / -1; }
 .agv-diagnostic {
   display: grid;
-  grid-template-columns: 5rem minmax(0, 1fr);
+  grid-template-columns: 6.5rem minmax(0, 1fr);
   align-items: center;
-  block-size: 1.5em;
+  min-block-size: 1.5em;
 }
 .agv-diagnostic .agv-meter {
   display: grid;
   grid-template-columns: var(--meter-width, 3em) minmax(0, 1fr);
   line-height: 1.25;
 }
-.agv-diagnostic .agv-meter > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.agv-diagnostic-detail { grid-template-columns: 5rem minmax(0, 1fr); min-block-size: 1.5em; block-size: auto }
+.agv-diagnostic .agv-meter > :last-child { white-space: normal; }
+.agv-diagnostic-detail { grid-template-columns: 6.5rem minmax(0, 1fr); min-block-size: 1.5em; block-size: auto }
 .agv-diagnostic-detail .agv-meter > :last-child { white-space: normal }
 .agv-diagnostics .agv-stations {
   grid-template-columns: repeat(var(--station-count, 1), minmax(0, 1fr));

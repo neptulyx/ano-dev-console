@@ -185,7 +185,7 @@
       const tab = /^#\/(calibration|teaching|pick-place)$/.test(location.hash) ? location.hash : '';
       location.replace('/dev/' + tab);
     } catch {
-      status.textContent = 'Enrollment unavailable. Check the browser and try again.';
+      status.textContent = 'Sign in failed. Check the connection and browser settings. Enter the key again. Press Sign in.';
     }
   });
 })();

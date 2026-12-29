@@ -6,7 +6,7 @@ const code = readFileSync(new URL('../app/anodizing_web/web/operator-auth.js', i
 
 it.each(['/calibration', '/teaching', '/pick-place'])('sends Stop from %s without enrollment', async path => {
   const dom = new JSDOM(`<meta name="module-token" content="">
-    <button id="gateway-stop">AGV and robot Stop (software)</button>
+    <button id="gateway-stop">AGV and arm Stop (software)</button>
     <output id="gateway-stop-status"></output>`, { url: 'http://dev.localhost' + path, runScripts: 'outside-only' });
   const { window } = dom;
   const send = vi.fn(async () => ({ ok: true, json: async () => ({ stop_unconfirmed: true }) }));

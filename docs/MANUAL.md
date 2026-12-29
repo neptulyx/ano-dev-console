@@ -5,16 +5,18 @@
 Set `ANODIZING_STATION3_SOCKET` to the private Unix socket for the IPC page service.
 See [Station 3 tunnel on Katana](#station-3-tunnel-on-katana) for the installation.
 Keep the operator key file outside the data directory.
-The console requires browser enrollment for all station requests, including station Stop.
+Sign in for all station requests, including station Stop.
+Select **Sign in** in the right column. Enter the **Operator key**. Press **Sign in**.
+If the key is incorrect, the page clears the field. Enter the key again. Press **Sign in**.
 The console sends these requests to `/station3/`. It does not retry them on the local adapter.
 After login, the console waits for the IPC settings before it opens the station tabs.
 If the settings are unavailable, the console tries again every 3 seconds.
-A failed enrollment check leaves the current page open. A refusal closes the station pages.
-Tabs at the same console address share enrollment for up to 12 hours.
+A failed access check leaves the current page open. A refusal closes the station pages.
+Tabs at the same console address share access for up to 12 hours.
 The console keeps up to 256 station sessions. Reloading settings keeps other valid sessions active.
 If all sessions are in use, a new browser receives HTTP 503 for station settings.
 Try again after a session expires.
-If access expires, enroll again. After an IPC restart, the console can get a new page token.
+If access expires, sign in again. After an IPC restart, the console can get a new page token.
 If the IPC refuses the token, the console tries the request once more with a new token.
 Reload the console if the message tells you to do so.
 Check the original request ID before you send another command.
@@ -32,24 +34,44 @@ In **Calibration**, select **Tool box** and **AGV boxes** at the top. The IPC co
 **Pick/place** has the same two selections and keeps the last ones.
 Open **Config** and select **Boxes** to edit them. Select **Tool box** or **AGV boxes** above the list. Then select a box in the list or in the 3D view.
 Check the physical model again after a change. Select **Save** to replace the file. Enter a different name for **Save as new**.
-Select **Delete** to delete the file on the screen. The IPC keeps the previous file in `collision/deleted`.
+Wait for **Saved**. Check the name in the list. To change it, enter the new name. Press **Rename**.
+If the list changed, select the saved name again.
+To remove the saved box, press **Delete**. Check the name. Press **Delete now**. The IPC keeps the previous file in `collision/deleted`.
 You cannot delete the IPC default. Wait for the active job to finish before you delete a file.
+
+**Item boxes** are part of the tool file.
+Select **Add item box**. Enter the width and depth in mm. Select **Save**.
+The first two boxes are **Test** and **Production**. Use the largest production part for the second box.
+Set the height only on **Pick/place**. With no item box, the job uses the width and depth of the tool.
+
+**Tank box** is optional. Select the tank number. Enter a name.
+Use the smallest clear opening and the thickest wall or floor. Measure the inner height from the rim to the floor.
+The box starts at the taught grip point, so you do not measure the board. The board must be on the front face of the tank.
+If you grip in the middle of the opening, keep 0 for **Centre right** and **Centre back**.
+Enter the rim height above the grip point. Use a negative height for a lower rim. All distances are in mm.
+Check the four blue walls and the floor. Until you teach the tank, the view shows an example position.
+Select **Save**. To rename the box, change the name and save it again.
+**Copy** replaces the boxes in **Copy to**. The list starts with all empty tanks.
+Use it only for tanks with the same dimensions and the same grip point in the opening. **Delete** removes one tank box.
 
 The Stop panel and receipt warnings stay visible.
 Press **Escape** to request Stop, including when you edit a box.
-The tool and cell boxes have transparent faces and solid edges. Save changes before you leave Calibration.
+The tool and cell boxes have transparent faces and solid edges. Save changes before you leave **Boxes**.
 The console uses the same login for saved images and downloads.
 
 1. Open `/dev/`.
 2. Select **Calibration**, **Teaching** or **Pick/place**.
-3. Select **Enroll this browser** if necessary. Use the console login.
+3. Select **Sign in** if the page asks for the operator key.
 4. Check the selected tab after login.
 
 Old page addresses and `#/tests/` bookmarks open the selected tab. For example, `/calibration#/teaching` opens Teaching.
 The simulator cannot open these tabs. Use the standalone service for local simulation.
-If enrollment expires, the console closes the station workspace. The console Stop control stays available.
+If access expires, the console closes the station workspace. The console Stop control stays available.
 
-All four tabs show the same job owner. Use the AGV tab or the Pick/place loop to select the owner.
+Check **Control and Arm** on **AGV** or **Pick/place**.
+If the AGV page asks for control, press **Select AGV page**.
+For a robot job, press **Select robot control** if the page shows it.
+A late Release leaves the new owner and Arm in place. Check the current owner before you retry.
 Check the operator name and the station before you select **Confirm and Arm**.
 The browser shows the last name you used and the station from the AGV report.
 If the AGV is stopped and disarmed, the form can stay open for the 10-second idle interval.
@@ -59,55 +81,90 @@ If **Operator check** blocks owner selection, complete the check on the AGV tab.
 
 ## Pick/place loop
 
-Use an enrolled browser. Open **Pick/place**. The loop uses the IPC job gateway.
+Sign in. Open **Pick/place**. The loop uses the IPC job gateway.
 The station proxy supplies project data only for this loop. It cannot start motion.
 
-1. Check that both devices are idle. Check that the tanks are clear. Keep the equipment off for the run.
+1. Check that both devices are idle. If the AGV must drive, check that the tanks are clear. Keep the equipment off for the trip.
+   Work at the current station and a return to the travel pose need no tank travel check.
 2. Select an **Action**. **Single PICK** or **Single PLACE** does one step at one tank. Use **Single PLACE** only if the item is in the gripper.
    In **Pick from** and **Place in**, select the tank. Each entry is a saved teaching. It sets the station and the camera.
    For **Loop**, select A and B. Select the same tank for A and B to use one tank. The AGV does not move.
-   A **Single PICK** or **Single PLACE** first moves the AGV to the station of the teaching if the AGV is not there.
+   If the AGV must move first, the button starts with **Go to station** and the station number.
    Two tanks must have different stations. The IPC checks its map.
-   A value of **Unknown** prevents Start. To add a location, open the teaching in Teaching.
+   If a station is outside the learned range, open **AGV**. Select **Stations & move**.
+   Compare the range with the station in **Teaching**.
+   If the location is **Unknown**, open the teaching in **Teaching**.
    Select the tank. Check the camera selection. Select **Save location**.
-3. Select **Tool box**: the gripper or the board on the arm. Select **AGV boxes**: parts on the AGV that the arm must not touch.
+3. In **Tool box**, select the gripper or the board on the arm.
+   In **AGV boxes**, select the parts on the AGV that the arm must not touch.
+   Select **Item in the gripper** if the tool has item boxes.
+   Enter **Item height (mm)** from the grip point to the bottom of the item. Use 0 to 1200. Zero means no item box.
+   Check the lift limit for each teaching. Select **Show travel pose** to see the item above the AGV.
+   A message gives the minimum rise if the item is too low. The IPC does not change the travel pose.
+   If you save a new travel pose, Pick/place shows the result for that pose.
+   Teaching and Pick/place show the saved board position. The camera moves the tank box for the job.
    **More settings** shows the workspace limits. The UR10e checks its own joint limits.
    The IPC switches on the 24 V of the gripper by itself. If the UR10e refuses, set it on the pendant.
    Enter 1 to 100 transfers. The maximum speeds are 100 mm/s (vertical) and 22 degrees/s (joints). The arm goes to the item height plus 100 mm above the end position. It moves at the fast vertical speed to 100 mm above the end position. The last 100 mm have one speed without an item and one speed with an item.
-4. Go to the e-stop. In Dev mode, turn on **Arm** and select **Start**. The robot moves.
-   Your Arm approval covers all PLC permits for the job. Continue requires a new approval.
-   With Dev mode off, select **Select robot control** first. Then select **Start**, enter your name and
-   select **Confirm and Arm**.
+4. Go to the e-stop. In Dev mode, turn on **Arm**. With Dev mode off, press **Select robot control** if necessary.
+5. Press **Start** for a loop. For a single job, press **PICK only if the gripper is empty** or **PLACE only if the gripper holds the item**.
+   In Dev mode, motion starts now. With Dev mode off, enter your name. Press **Confirm and Arm** for each job.
+   Your Arm approval covers all PLC permits for the job. After success the IPC disarms.
+   In Dev mode the page switch stays on for its 10 minutes. While it is on, **Start** can run another job.
+   A Stop or interruption clears the switch. **Continue** needs a new approval.
 
-With two projects, the IPC picks at A, calls station B and places the item at B.
-Each completed transfer reverses the direction. With one project, the AGV stays parked. The IPC disarms and releases control at the limit.
-Check the job ID, step, transfer count, gripper reply and item state.
+With two projects, the AGV first drives to station A if it is not there. The IPC picks at A, calls station B and places the item at B.
+Each completed transfer reverses the direction. With one project, the AGV first drives to its station if it is not there. Then it stays parked. The IPC disarms and releases control at the limit.
+Check the step and transfer count below the setup. Check the item.
+The page gives the station of the last gripper reply when the job record has it.
+Open **More settings** for the job number.
 Tight and Open cannot prove grip or release.
-Closing the browser does not stop the loop. Each enrolled browser can open Pick/place to see the same job.
+Closing the browser does not stop the loop. After you sign in, you can open Pick/place to see the same job.
 If a reply is missing, check the job ID. Do not repeat the request.
 If the Arm reply is missing, the console requests priority Stop.
 If the submission reply is missing, the console checks the job ID with the IPC.
 If the console cannot verify job acceptance, it requests priority Stop.
 
-Use **AGV and robot Stop (software)** or Escape. Check both device records.
-Select **Details** below the Stop button to see the routine status.
+Use **AGV and arm Stop (software)** or Escape. Check both device records. **IPC tried to stop motion** does not confirm Stop.
+Press **Details** below Stop to see the AGV reports and the current job number.
+Press **Details** again to close the reports. Stop stays in reach.
+**Control and Arm** shows the client that has control. **Page approval on** means you switched on **Arm** for Pick/place.
+The IPC can release control while this switch stays on.
+Read the reply beside **Arm**. **Armed** gives approval. **Pause** can still prevent a move.
+If control changes, check the new name in **Control and Arm**.
+Use **Disarm** to remove approval. Use **Stop** to stop a job.
+With Dev mode off, check the plan in the right column. Enter your name.
+Press **Confirm and Arm** to start the work shown. Press **Cancel** to return to the setup.
 **Stop auto-confirm** shows the IPC setting. The last automatic confirmation can refer to an earlier Stop.
 Wait for confirmation of the current Stop. Complete any check that the IPC requires.
-After an interruption, check the item. If necessary, set **Arm** and press **Move the arm to the travel pose**.
-If the gripper is low and points down, for example in a tank after Teaching, the arm first goes 100 mm straight up. Release Pause is not necessary for this move.
+To save the pose, open **Config**. Select **Travel pose** and **Overview**.
+Select the saved teaching for this arm. Wait until all jobs end.
+Set the pose on the pendant in Local mode. Set the pendant to Remote.
+Press **Read joints**. Check the six angles in radians. Press **Save travel pose** to replace the saved pose.
+Reading and saving the angles do not move the arm.
+
+After an interruption, check the item. If necessary, set **Arm** and press **Move to travel pose**.
+The arm can lift straight up first. This move does not need Release Pause.
+The IPC uses the same saved travel pose for Pick/place and AGV travel. A failed save leaves the old pose in use.
+After a stopped PICK with a Loose reply, it closes Tight at the normal PICK closing height, then finishes the lift.
+If already at or above that height, it closes first. A later gripper command by hand stays in effect.
 To let the item go or to hold it, set **Arm** and press **Open gripper** or **Close gripper**. The arm does not move. Hold the item before you open the gripper.
-The AGV must stand at a station. The arm uses the selected teaching, tool and boxes to plan the path.
-If the IPC accepted a later job, review a new loop and select **Start**. Otherwise, check the saved job ID and inputs.
+The AGV must stand at a station. Travel uses the tank at this station if it has a teaching.
+At a station without a tank, the selected teaching supplies the tool settings. No other tank appears in the path.
+A successful return to the travel pose keeps **Continue** available.
+If the IPC accepted any other later job, check the new setup. Press **Start** for a new loop.
+For interrupted work, select the same tab. Check the saved step, station and boxes beside **Continue**.
+**Continue** uses the saved job. Changes at the top of the page apply to a new job.
 In Dev mode, turn on **Arm** and select **Continue**. With Dev mode off, select **Continue** and use **Confirm and Arm**.
 The IPC starts the interrupted step again with the same inputs and a new job ID.
 After a restart, the console checks the saved job ID, owner and transfer count against the IPC record.
 The IPC checks all inputs again for Continue. The console does not save Arm approval or start the loop automatically.
 The transfer count stays in the form when you change pages. Check any station errors before you select the projects.
 
-## AGV and robot Stop
+## AGV and arm Stop
 
-Select **AGV and robot Stop (software)** or press Escape.
-On all four tabs, each separate Escape press requests AGV and robot Stop through the priority IPC link.
+Select **AGV and arm Stop (software)** or press Escape.
+On each page, each press of Escape requests AGV and arm Stop through the priority IPC link.
 Escape cancels the review of earlier AGV controls. It works during an active job and before the first status reply.
 After login, Escape also requests Stop for each active station target and the configured transfer service.
 The station Stop controls stay in the Stop panel when you change tabs.
@@ -117,23 +174,20 @@ The Stop panel keeps the current request and its warning when you change tabs.
 You can request priority Stop again while you wait for a reply.
 Only confirmation for the current request ID can clear the warning. An earlier reply cannot confirm a new Stop request.
 
-You can request AGV and robot Stop before browser enrollment and after enrollment expires.
+You can request AGV and arm Stop before you sign in and after access ends.
 If the Stop reply gives no confirmation, use the physical e-stops if necessary.
 Check the AGV and the robot before further work.
 
-The IPC panel can confirm only the AGV. Station 1 recovery cannot confirm a robot Stop.
-For a staffed Stop, use **Operator check** on the AGV page of the enrolled Dev console.
+The console accepts the screen's check for the same Stop.
+Station 1 recovery cannot confirm a robot Stop. Look at the AGV and the UR10e separately.
+If you cannot see that both are stationary, keep the system disarmed and leave the Stop open.
 
-In Dev mode, one press is sufficient:
+- On the enrolled console in either mode, select **Unblock** below Stop or in **Operator check**.
+  One press can confirm the Stop and close the check and old records. The console retries if the IPC is busy. It does not Arm or move the AGV.
+  If Unblock was refused, the refusal clears when the IPC confirms that Stop.
+- On the IPC screen, read which devices to check. Hold **Unblock** for one second. The screen can ask about the arm when the IPC has idle feedback.
 
-1. Look at the AGV and the UR10e. Make sure that both are stationary.
-2. Select **Unblock** in the Operator check card or below the Stop button. One press confirms the Stop and closes the Operator check and the old Stop records. The page tries again for some seconds if the IPC is busy. It does not Arm the system or move the AGV.
-3. If the Stop has a confirmation already, select the button that shows the station of the AGV.
-4. Arm the system. Then call the station again.
-
-If you cannot see that both devices are stationary, do not press the button. Keep the system disarmed.
-These steps are the same with Dev mode on and off.
-The robot box starts empty. A new ticket or session cancels the review. Check both devices again.
+Check the reply. Follow the station instructions. A new Stop needs its own review.
 A previous AGV confirmation cannot supply robot proof.
 
 The console saves unconfirmed Stop receipts. It checks the original
@@ -143,14 +197,14 @@ The receipt must come from an earlier executor start. The IPC must be disarmed w
 No Stop can be pending or unconfirmed. Recovery must be complete.
 This closes the warning. It does not prove the original Stop.
 If **Stop unconfirmed** stays on the page, check the original request
-and the IPC status. If the console reports a file error, call a technician.
+and the IPC status. If the console reports a file error, check the storage on the laptop.
 Do not change the saved receipts. Position loss can keep the warning active
 after staff confirm Stop.
 
 The AGV page shows the cause when the link is lost. The recovery notice
 shows the recovery time for 30 seconds.
 
-During supervised Dev testing, **Clear Stop** is available to an enrolled
+During supervised Dev testing, **Clear Stop** is available to a signed-in
 browser after fresh AGV feedback confirms the current Stop. Use it while
 the AGV is idle, disarmed, and stopped at zero speed. The IPC checks the
 current Stop and clears its latch without sending an AGV command. The console
@@ -163,6 +217,19 @@ the AGV Stop flag unless the IPC reports position loss.
 The Dev console shows **Position lost** while the IPC reports the latch.
 The banner includes the station if the Stop receipt gives one. Follow the
 homing steps on the IPC status screen.
+
+## Control during a list
+
+Leave Arm off and finish any console job to let the on-site client take control.
+Beside Stop, check the client name, transfer number and whether the client is waiting.
+Arm time shows minutes for a list. It shows seconds for the last two minutes.
+At zero the current transfer can finish. The client cannot start another one.
+The client times each dip. **Stop** ends the list. Use **Unblock** after both devices stop.
+The console gets its session back when the list ends.
+
+With the IPC setting `production.tank_permit` set to `"arm"`, Arm for an AGV trip also confirms
+**tanks clear, equipment off**. Check this for the whole run. Normal mode still needs
+a fresh travel pose, enough battery and a safe robot.
 
 ## Dev mode
 
@@ -203,13 +270,15 @@ The usual Arm and travel pose checks still apply to moves.
 
 ### Confirm station 1 without a search
 
-In Dev mode, the IPC can accept a known position when it shows **Position lost**.
+In Dev mode, the IPC can accept a known position when it shows **Position lost**. **Reported station** gives the AGV reading.
 
 1. Check that the AGV is at station 1.
-2. Set Arm to OFF. Release control.
-3. Wait for two current reports from the same AGV after the last halt.
-4. Select **AGV is at station 1** in **AGV recovery** or hold that button for one second on the IPC.
-5. If the button does not appear, read the reason. Follow the search instructions.
+2. Switch off **Arm**. If robot control is active, open **AGV**. Press **Release robot control**.
+   The AGV page can keep control.
+3. Wait for two current reports from the same AGV after the last Stop.
+4. In the Dev console, press **AGV is at station 1**. On the IPC screen, hold that button for 1 second instead.
+5. If the button does not appear, read **Station 1 without a search**.
+   This message applies only to the check at station 1. For a search, use the five steps on the IPC screen.
 
 If Stop is latched, the IPC checks that Stop is confirmed.
 It checks that no job, manual move or station call is active.
@@ -217,10 +286,11 @@ The laser must be clear. The UR10e must have no safety fault.
 Both reports must show station 1, arrival, a stop, zero speed and no fault.
 The IPC records the position without an AGV command. The next move still requires Arm and the usual travel pose checks.
 
-### Review IPC holds
+### Review IPC locks
 
-Use an enrolled browser with Dev mode on. Open **Stations & move**.
-Read **IPC holds**. Each entry gives the cause, the first observation time and the usual remedy.
+Sign in with Dev mode on. Open **Stations & move**.
+Read the cause and the action beside each lock.
+Open **Lock details** for the first observation time and the lock code.
 The first observation time can change after a restart or page reload.
 Select **Copy details** to copy the list and up to 20 related IPC events.
 After an IPC restart, check the saved result for homing, Stop confirmation or Clear Stop.
@@ -231,7 +301,8 @@ If the browser blocks the clipboard, check clipboard access.
 1. Wait for all jobs and robot steps to finish. Check that the robot program has stopped.
 2. Check the AGV and the UR10e separately. Make sure that both devices are stationary.
 3. Read the cause and the remedy of the entry. Then select its action. In Dev mode, the IPC does most resets immediately.
-4. For an unconfirmed Stop, a dialog opens. Check both devices again. Confirm the action or select **Cancel**.
+4. For an unconfirmed Stop, press **Check Stop** in the list. Check both devices again.
+   Press **Confirm both devices stopped** or **Cancel**.
 5. Check the current status. If the request fails, read the list again before another request.
 
 A Stop confirmation records your observation of both devices. It does not release the Stop.
@@ -239,26 +310,41 @@ A homing reset discards the old arrival. Follow the IPC instructions for the nex
 An operator review aborts the specified work. Control takeback releases the module lease.
 
 **Release Pause** can start motion. Keep a person at the e-stop.
+In Dev mode the right column can show **Release Pause** with the target station.
+Check the target and the path. Check the arm. Press **Release Pause** once.
+The button requests control if necessary. The AGV can drive to the target or return to station 1.
+If the button is absent, open **AGV**. Select **Stations & move**. Check the target and the available controls.
+The separate **Release Pause** in the list of checks uses the steps below.
 Use the pendant for UR10e safety faults. A reset cannot remove an e-stop, obstacle or laser condition.
 
-1. Claim control on the AGV page in Dev mode.
-2. Select **Release Pause**. A dialog shows the target station from the AGV. It also warns you if the arm is not in the travel pose.
-3. Check the path and the arm. Select **Release Pause** in the dialog to send one Resume, or select **Cancel**.
-   In Dev mode, this also approves one Resume outside the saved pose.
-4. Wait for the IPC to disarm. The IPC does not retry Resume.
-   After a press of the green button or the e-stop on the AGV, the AGV can drive to station 1 first. The IPC lets it and then asks for station 1.
-5. If position is unknown, follow the homing instructions. At station 1, follow the instructions under **AGV recovery**.
+After a Stop during PICK, use **Unblock** for any open records.
+If the AGV is still at its target, check the station. In either mode, press
+**Release Pause at station** followed by the station number beside Stop. The IPC sends Resume once,
+checks that Pause cleared at the same marker and disarms. This keeps the interrupted
+work available. No station call is needed.
+
+In normal mode with the Arm tank check, read the target beside Stop. Check the path, travel pose,
+tanks and equipment. Wait until the IPC finishes sending Pause.
+Press **Release Pause** for the station shown. Wait for the IPC to disarm.
+
+In Dev mode, check the target, path and arm. Release can allow one trip outside the travel pose. Use one of these controls.
+
+- Below Stop, **Release Pause** claims control if needed, arms and sends Resume once.
+- In the lock list on the AGV page, claim AGV control first. **Release Pause** opens a dialog. Select the move or **Cancel**.
+
+Wait for the IPC to disarm. It does not retry Resume. After a green button press or e-stop, the AGV can drive to station 1 first.
+If position is unknown, follow the homing instructions. At station 1, follow the instructions under **AGV recovery**.
 
 For old Stop receipts, wait for the current Stop to finish. Disarm the AGV.
 Select **Mark reviewed** to record current evidence for each unmatched receipt.
 The IPC keeps the history. The review does not prove the original Stop.
 Both actions require fresh reports from the stopped AGV and the stationary or disconnected UR10e.
 
-### Check saved role inputs
+### Check saved inputs
 
-With a current Dev mode IPC Arm approval, select **Check saved role inputs** in Pick/place.
-This read-only check uses the saved offset. It needs no separate setup confirmation or local Arm selection.
-Motion still requires the usual checks and approvals.
+With a current Dev mode IPC Arm approval, open **Config**. Select **Travel pose**.
+If the single jobs are available, select **Single PICK** or **Single PLACE**. Press **Check saved inputs**.
+This check reads the saved offset. It needs no separate setup confirmation or local Arm. Motion still needs the usual checks and approvals.
 
 In both modes, check the target before you select a station or **Resume**.
 With current IPC data, either selection can start travel immediately.
@@ -267,7 +353,7 @@ For other safe holds, check the location and select **Confirm safe hold**.
 With current status, wired speed, control takeback and battery override also use one selection.
 Takeback disarms the AGV. The battery floor still applies. Link reset stays specific to Dev mode.
 The signed requests for speed, takeback and reset identify the action as `Dev console`.
-The IPC still checks enrollment, control, equipment state and limits.
+The IPC still checks access, control, equipment state and limits.
 Use the existing AGV page key for Dev mode actions.
 
 **New test session** immediately clears the checklist, settings and test record in Dev mode.
@@ -289,7 +375,7 @@ If the results differ, the console blocks the next call.
 
 ## Hand remote and station 1
 
-Open **Stations & move**. Read **AGV recovery** before each move.
+Open **Stations & move**. Read the instructions below the AGV status cards before each move.
 The IPC detects motion from AGV reports. It cannot prevent the first movement.
 
 - **Hand remote: ready** applies to the next valid move only. Station calls from the console have separate limits.
@@ -307,7 +393,7 @@ Wait for **Hand remote: ready** again after arrival. You do not need to select D
 Stop confirmation does not clear Pause. Do not use Resume to enable the hand remote.
 If Pause continues, follow the restart instructions on the IPC.
 Complete any required job review in the console. Follow the numbered steps on the IPC.
-After the search, use **Confirm station 1** on the IPC.
+After the search, hold **Confirm station 1** for 1 second on the IPC only if you saw the AGV stop there.
 In Dev mode, you can [confirm station 1 without a search](#confirm-station-1-without-a-search) if the IPC permits it.
 
 ## AGV status and battery history
@@ -323,6 +409,15 @@ A dash means that the value is unavailable.
 The battery charts cover 24 hours and ten days. The dashed line marks the
 configured battery floor. A green line below each chart marks estimated
 charging based on increases in battery percentage.
+
+### Check the AGV link
+
+On **Connection**, press **Query status** for a new AGV report.
+On **Speed & settings**, use the range that the IPC shows. Check the current value with **Read speed**.
+On **Bluetooth**, press **Connect**. Press **Read settings**.
+Use the wired report for the station count. Open **More settings** for Bluetooth records and values.
+Press **Disconnect** before you use the wired link.
+On **Machine details & log**, open **More settings** under the checklist to record the initial AGV settings.
 
 ## Power
 
@@ -352,8 +447,11 @@ the brakes.
 **Shut down IPC** shuts down the UR10e first. Wait until the IPC power light
 goes out. Then turn off the AGV. The IPC power button starts the IPC again.
 
+If you see **No power report**, check the IPC link.
+Other AGV reports can still arrive. If a button gives no reply, check the UR10e and the IPC before you try again.
+
 The card reads `GET /api/ur-power` while **Overview** is open. A button sends
-`POST /api/ur-power` with `action`. This route needs browser enrollment.
+`POST /api/ur-power` with `action`. Sign in before you use this route.
 
 ## Setup
 
@@ -364,16 +462,26 @@ The card reads `GET /api/ur-power` while **Overview** is open. A button sends
 4. Keep the gateway key, operator key, and robot key in private files.
    Keep these files outside the data directory.
 5. Use the pinned IPC certificate and the existing Dev console hostname.
-6. Select **Enroll this browser** before you send a control request.
+6. Select **Sign in** before you send a control request.
 
 Use `ANODIZING_EXECUTOR_PORT`, `ANODIZING_EXECUTOR_TOKEN_FILE`,
 `ANODIZING_EXECUTOR_CERT_FILE`, and `ANODIZING_OPERATOR_KEY_FILE` with the
 existing launch procedure. Use `ANODIZING_ROBOT_KEY_FILE` for managed robot
 jobs. The gateway must accept that key for the `dev-console-robot` owner.
 
-The AGV page shows the current owner and Arm state. To use managed robot
-jobs, select **Select robot control**. Use the Arm confirmation for the
-reviewed station. The IPC checks the owner, lease, station and Stop
+One month before the operator key expires for Arm, the console shows the
+Hong Kong end time. Ask the administrator to renew the operator key on the IPC.
+The installed date for this project should be 1 June 2027 at 00:00 Hong Kong time.
+After the end time, you can still check status, Stop and Unblock. You need a
+current Arm approval to move. Browser enrollment keeps its own session time.
+
+On **Stations & move**, **No end date for wired travel** means the IPC has
+no travel deadline. A timed setting shows its local end time. Check the IPC
+service setting if the period has ended. The battery check still applies.
+
+The AGV page shows who has control and the Arm state.
+For a managed robot job, press **Select robot control** if the button is available.
+Check the station. Press **Confirm and Arm**. The IPC checks the owner, lease, station and Stop
 generation for each job.
 Use the same reviewed `manual_pick_place` reference in the console and IPC
 site profiles for managed PICK and PLACE. Select its inputs on the page.
@@ -394,6 +502,8 @@ For integrated Plan and collection, use the IPC settings in `calibration_stage`.
 The default camera is in `camera`. The `cameras` object can also contain
 `realsense`, `basler` and `hikrobot` settings. The IPC checks the provider,
 serial number and capture settings. It rejects an unavailable camera.
+For a saved RealSense camera, select the saved frame rate. The IPC ignores
+manual exposure and gain for this camera in Plan and collection.
 
 For local console presets, add a `cameras` object to `calibration` in `site-profile.json`.
 Use `basler` and `hikrobot` as the keys. Set `camera_provider` to the key in
@@ -404,25 +514,33 @@ Keep the board, session and robot address in `calibration`.
 Without `cameras`, the page uses the single camera settings in `calibration`.
 
 In **Setup**, a saved camera sets the camera fields and the mount.
-In **More settings**, a different **Camera** loads its preset. The preset changes only the camera fields.
-**Load IPC calibration profile** restores all profile settings except the mount.
-Check the mount, the serial number and the lens intrinsics before capture.
+In **More settings**, a different **Camera type** loads its preset. The preset changes only the camera fields.
+**Load IPC calibration profile** keeps the mount and camera type. It can change the camera, board and boxes.
+Check the selections again. For RealSense, the IPC supplies the exposure and gain.
+Check the mount, serial number and **Lens settings** before capture.
 Direct gateway stages use the IPC defaults.
+In **Results**, press **Continue to Teaching**. **Use result in Teaching** opens the same page.
 
 ### Teaching
 
 1. Select **New teaching**. The page selects the tank at the present AGV station. Change **Tank** if necessary.
-2. Select the board, the calibration result and the tool at the top.
+2. Select **Printed picking board**. Select **Calibration result**. Check the camera name.
 3. Stop the arm and the AGV. Select **Capture marker**. The page checks changed settings by itself.
-4. Move the gripper to the pick position with the pendant. Select **Read TCP and save pick**.
+4. Use the pendant to put the gripper at the PICK position. Stop the arm. Press **Read TCP and save PICK**.
+5. Press **Continue to Pick/place**. The top button and the button below the position do the same work.
 
-To correct the tank of a saved teaching, open it in **Saved teaching**. Select the tank. Select **Save location**.
+Use **Evidence** for the job number. To check a missing reply, open **Teaching details**.
+Press **Inspect without resuming**. Use **More settings** under an image for the camera number.
+
+To correct the tank, select the name in **Saved teaching**.
+If **Save location** needs the saved copy, open **More settings**. Press **Open saved project**.
+Select the tank. Press **Save location**.
 For a single ArUco marker, open **More settings**. Change **Marker type**.
 
 Keep Teaching visible during a joint motion. If the console receives no
 Teaching heartbeat for two seconds, it requests Stop.
 
-To edit a box, open **Config**. Select **Boxes**. The editor uses the enrollment in the current browser tab.
+To edit a box, open **Config**. Select **Boxes**. The editor uses your access in the current browser tab.
 A page change clears **Arm** and the TCP confirmation that **Arm** supplied.
 
 The Teaching page checks the current IPC job and control status before it
@@ -513,10 +631,10 @@ WantedBy=multi-user.target
 5. Retire the direct station forwards. Keep the console operator key requirement.
    Set `ANODIZING_STATION3_SOCKET=/run/station3-link/page.sock` in the Dev console service environment.
    Ask the owner to restart the console with this setting.
-6. Check that station data requires login. Enroll once. Check read-only status and each station tab.
+6. Check that station data requires login. Sign in once. Check read-only status and each station tab.
    Check the model, a saved image and a saved file. Do not request motion.
    If a check fails, use the rollback procedure.
-   Before supervised operation, check that Stop works from each of the four tabs.
+   Before supervised operation, check that Stop works on each page.
 
 ### Rollback
 
@@ -566,6 +684,18 @@ The device sample and the control data can come from different times.
 A new device sample cannot extend the control lease.
 After a link failure, a command reply cannot restore control.
 
+## Config and Limits
+
+Open **Config**. Select **Limits**. The IPC shows these settings in Dev mode only.
+If the IPC is armed, press **Disarm** before you edit a limit.
+Check the range beside the field. Change the value. Press **Save**.
+**Use the defaults** saves all the default limits immediately.
+
+During a trip the AGV waits for an obstacle. Stay clear.
+The AGV can continue when the path is clear.
+If the wait reaches the limit, the IPC sends Stop.
+The physical e-stops and UR10e safety functions still apply.
+
 ## IPC Calibration stages
 
 Use the shared `pickplace` client on the Dev server Python path.
@@ -575,60 +705,66 @@ Use a separate module key with the `jobs` and `read` scopes.
 Keep the existing station tunnel and priority Stop connection.
 Check the selected IPC project and camera settings before you start.
 
-Enroll the browser. Open **IPC Calibration stages** on Calibration or Teaching.
+Sign in. Open **IPC Calibration stages** on Calibration or Teaching.
 If the stage service is unavailable, you cannot start a stage. If a reply is missing, select **Check job**. The console keeps the request ID until it gets the result or a refusal before submission.
 Keep Arm off. Select a stage and select **Start stage**.
 Keep this browser open during the review.
 
-1. Use **preview** to check the focus and markers.
-2. Use **board** to check the pose and rejection reasons. Repeat a rejected capture.
-3. For **reference**, check the active TCP. Keep the full marker in view.
+1. Use **Camera preview** to check the focus and markers.
+2. Use **Check board** to check the pose and rejection reasons. Repeat a rejected capture.
+3. For **Capture reference**, check the active TCP. Keep the full marker in view.
    Check the reference image. A new reference requires a new pick.
 4. Use the pendant for positioning. Stop at the lower endpoint.
-   For **teach**, confirm that the marker and object stayed in position.
-   Check the TCP before you select **Save pick**. Keep the arm stationary.
-5. For **locate**, put the marker in view again. Check the image and the exported poses.
-6. For **save_location**, check the project hash, station and tank tag before you save.
+   For **Teach PICK**, confirm that the marker and object stayed in position.
+   Check the TCP before you select **Save PICK**. Keep the arm stationary.
+5. For **Locate marker**, put the marker in view again. Check the image and the exported poses.
+6. For **Save location**, check the station and tank. Check the project hash in **More settings**.
 
-For hand-eye planning, select **plan** after the board check.
+For hand-eye planning, select **Plan views** after the board check.
 Stop the robot program first. RTDE control can interrupt a program.
 Review and save the boxes on the Calibration page.
+You can select **Rename** immediately after **Save**. The page gets the saved file version first.
 Check that the IPC profile uses this scene and the reviewed factory model.
 Confirm the four setup checks. Select **Start stage**.
-Check the image, collision scope, angles and planned views.
+Check the image and the angles. Open **More settings · Stage result**. Check the collision scope and the planned views.
 The `supervised_self` scope excludes external objects.
 Select **Review complete** or **Cancel**. Review does not start collection.
 Stop or loss of control cancels review. An active dry run can finish.
 
 If a response is lost, select **Check job**. Do not start a second job.
-Cancel cannot undo a native capture or an export. Only **collect** can move the robot.
+Cancel cannot undo a native capture or an export. Only **Collect views** can move the arm.
+With the body camera, check the board on the flange. Check that the AGV cannot move.
+Press **Start stage**. Press **Arm for this job** to start motion or **Cancel** to close the request.
 
 ## Drafts and holds in both modes
 
 When you change pages, the console keeps projects A and B and the draft limits.
 It reads the project list again and checks the selections and limits before use.
 If the read fails, check the station link. Select **Retry**.
-Check the transfer count again. The console does not keep the Arm approval for a new loop.
+Check the transfer count. In Dev mode, the next **Start** can use the same page Arm for 10 minutes.
+With Dev mode off, confirm Arm for each loop.
 
-On **Overview**, select **Open Stations** to see the causes and the next checks.
-**Console holds** counts only the holds that the console can identify.
-In Dev mode, **Holds** also includes the IPC list when available.
+On **Overview**, check the number beside **Console locks** or **IPC locks**.
+Press this button to open **Stations & move**. Read the cause and the action for each lock.
+Open **Lock details** for the time and the technical report.
 On the IPC screen, open **Locks**. Each line gives the type of lock and the next check.
 The Dev list gives the same instructions for IPC locks.
-If the IPC cannot save a job, call a technician. Operator check cannot clear this fault.
+If the IPC cannot save a job, check the IPC storage and the saved job records. Operator check cannot clear this fault.
 **Hard** requires physical action, a restart or independent evidence.
 **Soft** can require confirmation. A count of zero does not give permission to move.
 
 Keep the console service connected. Keep Arm off. Check both devices at the AGV.
-Anyone at the IPC screen can make the decisions below. Hold the applicable button for one second.
+At the IPC screen, read the check beside **Unblock**. Hold **Unblock** for 1 second after the applicable checks.
 
-- In either mode, use **End visit** only at the station shown for the visit. This aborts the visit.
-- In either mode, use **Confirm hold** after you check the station and the safe condition of the equipment.
-- In Dev mode, check the job, item and location on the screen before you select **Abort job**.
+- For a visit, check the station. **Unblock** ends the visit.
+- For a hold, check the station and the equipment. Check that the AGV and the arm are still.
+- For a job, check the item and its location. **Unblock** can end the job.
+- If the console already closed the Stop, the screen can show “Stop confirmed. No action needed.”
 - In Dev mode, select **Discard arrival** only for a failed home arrival. The position stays unknown.
-  Start a separate supervised search at the console. Use **Confirm station 1** when instructed.
+  For a new supervised search, follow the steps on the IPC screen.
+  Hold **Confirm station 1** for 1 second only if you saw the AGV stop there.
 
-The IPC screen needs no Dev key. Normal mode keeps the normal operator checks.
+The IPC screen needs no Dev key. With Dev mode off, the usual operator checks apply.
 The console service checks the journal and pending Stop records without a second click.
 Wait for the status change. The first valid decision applies. The journal identifies the screen as `IPC panel`.
 If the request expires after five seconds, check the hold and the console before you try again.
@@ -666,7 +802,12 @@ For the body camera, the preview must show the full board. The distance is not i
 arm moves it back to the middle of the image for the views. At the end, the arm goes back to the start pose.
 The IPC checks the plan, moves the arm through the views and calculates the result. Use **Stop** to end the movement.
 If a step fails, the page shows the reason and the action. Do the action and press **Try again**.
-**Plan and collect** has the single steps.
+For individual steps, open **Plan and collect**.
+**Inspect automatic plan** checks the plan without a move. **Start automatic collection** moves the arm.
+For manual views on the standalone page, press **Collect with pendant**.
+On **Verify**, select a **Result** at the top. Open **More settings** to check the verification folder.
+Press **Collect new views** for manual verification. **Replay views** moves the arm if available.
+Press **Verify session** to check a separate set of views.
 The direct gateway **collect** stage uses the IPC body profile.
 Stop or loss of control cancels collection. Use standalone Calibration for manual capture.
 Fit the session. Use new pendant views for verification.
@@ -677,6 +818,8 @@ Save location changes the project only. Use the station builder to prepare a bun
 ### Cameras for Pick/place
 
 Use Teaching to save the station and tank after you teach the pick target.
+**Continue to Pick/place** selects that project for a single PICK. A page
+reload keeps the project and PICK in this browser, even before the first edit.
 For a body camera only, keep **Use the arm camera after the body camera** clear.
 The console shows the saved camera plan. Its IPC stage cannot save the arm reference.
 For two cameras, select this check box and an arm reference without a station or tank.
@@ -686,3 +829,12 @@ Start at the source with the robot at the travel pose. Use the existing Arm cont
 An arm camera station keeps its saved observation pose. A body camera station reads the board first.
 If the arm camera is also in use, the robot moves to the calculated view for one more capture.
 A camera error stops the job. Check the item and the job error before recovery.
+
+### Camera checks after a failed job
+
+Read the message for the job. Check the cable and the camera power if the page reports no image.
+Open **More settings** below the message to read the full reply.
+If more than one camera matches, select **Calibration**. Select **Setup**.
+Select the saved camera. Open **More settings** in **Setup**.
+Check **Camera serial number** against the number on the camera.
+Check **Lens settings** for that camera.

@@ -31,14 +31,14 @@ it.each([false, true])('shows the cached wired report with stale=%s', async stal
 
 it('shows how to get a station count when wired status is absent', async () => {
   await openWithCachedStatus(null);
-  expect(app.text()).toContain('Station count unknown. Wait for fresh wired feedback.');
+  expect(app.text()).toContain('Station count unknown. Check the AGV cable. Wait for a new AGV report.');
 });
 
 it('explains how to read the stored route over Bluetooth', async () => {
   await openWithCachedStatus(null);
-  expect(app.text()).toContain('Connect and read settings to see the stored route.');
-  expect(app.text()).toContain('Bluetooth can read raw route records. It cannot show the decoded learned route.');
-  expect(app.text()).toContain('Not available: the Bluetooth stop is not verified yet.');
+  expect(app.text()).toContain('Press Connect. Press Read settings to see the stored route.');
+  expect(app.text()).toContain('Bluetooth shows the records. Use the wired link to see the station numbers.');
+  expect(app.text()).toContain('The Bluetooth Stop has no test result. Use the wired link for motion and Stop.');
 });
 
 it('reports BMS unavailable when the settings read succeeds but the BMS times out', async () => {
@@ -53,7 +53,7 @@ it('reports BMS unavailable when the settings read succeeds but the BMS times ou
   await flushPromises();
   await app.get('[data-ui="agv.bluetooth.read"]').trigger('click');
   await flushPromises();
-  expect(app.text()).toContain('BMS unavailable');
+  expect(app.text()).toContain('No battery report.');
   expect(app.text()).not.toContain('Bluetooth read complete');
 });
 
@@ -229,4 +229,11 @@ it('keeps Read available during a heartbeat', async () => {
     expect(pending).toBe(true);
     expect(app.get('[data-ui="agv.bluetooth.read"]').element.disabled).toBe(false);
   } finally { vi.useRealTimers(); }
+});
+
+it('keeps the reported cause in the AGV advice', async () => {
+  const { guidance } = await import('./agvFeedback');
+  expect(guidance(null, 'Cannot read /work/routes/tanks.json')).toBe('Cannot read /work/routes/tanks.json');
+  expect(guidance({ message: 'Cause: route_not_loaded.', hint: 'Check the log.' })).toBe('Cause: route_not_loaded. Check the log.');
+  expect(guidance(null, 'Check station 4.')).toBe('Check station 4.');
 });

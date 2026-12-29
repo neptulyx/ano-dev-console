@@ -905,6 +905,50 @@ def test_late_submit(tmp_path):
     link.stop.assert_not_called()
 
 
+@pytest.mark.parametrize('fault, stops', [(ValueError('The item is too long.'), 0), (OSError('Lost reply'), 1), (None, 1)])
+def test_only_a_doubtful_arm_reply_makes_a_stop(tmp_path, fault, stops):
+    from unittest.mock import Mock
+    link = Mock(loop_path=tmp_path / 'loop.json')
+    link.request.side_effect = [fault or {}]
+    link._apply.return_value = dict(armed=False)
+    link.line_link.failure_message.return_value = 'No reply.'
+    with pytest.raises(ValueError):
+        ExecutorLink._start_loop(link, {'stop_generation': 1}, {'job_id': 'fixture01', 'params': {'transfers': 2}}, {'lease_id': 'fixture'})
+    assert link.stop.call_count == stops
+
+
+def test_return_keeps_interrupted_loop(tmp_path):
+    from threading import Lock
+    from unittest.mock import Mock
+    link = Mock(lock=Lock(), loop_path=tmp_path / 'loop.json')
+    link.robot_lease = lease = {'lease_id': 'fixture'}
+    saved = link.saved_loop = dict(job_id='last-loop', params=dict(transfers=2))
+    link.loop_path.write_text(json.dumps(saved))
+    job = dict(job_id='last-loop', client_name=ROBOT_OWNER, state='stopped', outcome='stopped',
+               result=dict(outcome='stopped'), checkpoint=dict(loop=dict(transfers=2)), error=None)
+    link.loop_run = dict(saved, job=job)
+    link.request.side_effect = [{}, dict(job_id='travel', state='accepted', outcome=None, result={}, checkpoint=None, error=None)]
+    link._apply.return_value = dict(armed=True, armed_for=ROBOT_OWNER, stop_generation=1, module_attestation=True)
+    ExecutorLink._start_loop(link, {'stop_generation': 1}, {'job_id': 'travel', 'params': {'pose': 'travel'}}, lease)
+    assert json.loads(link.loop_path.read_text()) == saved
+    assert link.loop_run['job_id'] == 'travel'
+    link.robot_job_snapshot.return_value = dict(job=job)
+    ExecutorLink._refresh_loop(link, dict(job=None, latest_job_id='travel', latest_work_id='last-loop'))
+    assert link.loop_run == dict(saved, job=job)
+
+
+def test_handoff_sends_each_reviewed_generation():
+    from unittest.mock import Mock
+    link = Mock(manual=None)
+    link.pulse.return_value = dict(boot='boot', session='console')
+    link.request.return_value = dict(owner='agv-page', stop_generation=3)
+    link._call_ipc.side_effect = [dict(stop_generation=4), dict(stop_generation=5)]
+    ExecutorLink._select_owner(link, dict(executor_owner='agv-page', stop_generation=3), 'calibration',
+                               {'agv-page': link.client, 'calibration': link.calibration_client})
+    assert [(op, data.get('stop_generation')) for _, op, data in
+            (call.args for call in link._call_ipc.call_args_list)] == [('release', 3), ('claim', 4)]
+
+
 def test_write_timeout(monkeypatch):
     from anodizing_web import ipc_client
     from unittest.mock import Mock
@@ -952,11 +996,13 @@ def test_saved_boxes_proxy():
     from anodizing_web.station3_proxy import allowed, safe_submission
 
     path = '/api/calibration/scenes'
+    assert allowed('/api/calibration/box-view', 'input=%7B%7D', 'GET')
+    assert not allowed('/api/calibration/box-view', '', 'POST')
     assert allowed('/api/calibration/files', '', 'GET') and not allowed('/api/calibration/files', '', 'POST')
     assert allowed(path, '', 'GET')
     assert not allowed(path, '', 'POST')
     assert not allowed(path + '/other', '', 'GET')
-    for action in ('scene-replace', 'scene-delete', 'scene-rename', 'camera-save', 'camera-delete', 'tool-save', 'tool-delete'):
+    for action in ('scene-replace', 'scene-delete', 'scene-rename', 'tank-boxes', 'camera-save', 'camera-delete', 'tool-save', 'tool-delete'):
         assert safe_submission('/api/calibration', dict(action=action))
         assert not safe_submission('/api/teaching', dict(action=action))
     for action in ('scene-copy', 'scene-move', 'plan', 'collect'):
@@ -973,3 +1019,15 @@ def test_console_passes_teaching_reads_but_no_motion():
         assert safe_submission('/api/manual-pick-place', dict(action=action))
     for action in ('PICK', 'PLACE', 'TRAVEL', 'REPEAT'):
         assert not safe_submission('/api/manual-pick-place', dict(action=action))
+
+
+def test_travel_without_a_deadline_still_uses_the_wired_route():
+    from anodizing_web import executor_link
+    health = dict(protocol=executor_link.PROTOCOL, manual_travel_until=None, manual_travel_unlimited=True)
+    state = dict(executor_health=health, executor_control_compatible=True, controller_lease_remaining_s=3,
+                 recovery_required=False)
+    link = SimpleNamespace(cached=state, _remote_pending=lambda: False, identity='operator',
+                           sampled=executor_link.feedback_clock(), poll_failed_at=0)
+    assert ExecutorLink._motion_reason(link) is None
+    health['manual_travel_unlimited'] = False
+    assert 'disabled' in ExecutorLink._motion_reason(link)

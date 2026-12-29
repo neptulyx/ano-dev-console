@@ -448,10 +448,14 @@ def test_dev_mode_follows_current_ipc_sample_only(tmp_path, monkeypatch):
         holds = dict(items=[dict(id='homing')], events=[], nonce='review')
         assert apply(dev_mode=True, dev_holds=holds)['dev_holds'] == holds
         assert apply(dev_mode=False, dev_holds=holds)['dev_holds'] == holds
+        progress = 'taki-dev · transfer 3 of 9 · waiting for client'
+        state = apply(dev_mode=False, tank_permit='arm', transfer_progress=progress)
+        assert state['transfer_progress'] == progress and state['tank_permit'] == 'arm'
         clock[0] += 2
         assert link.status()['ipc_status_age_s'] == 2
         clock[0] += 1
         assert link.status()['dev_mode'] is None
+        assert link.status()['transfer_progress'] is link.status()['tank_permit'] is None
         assert apply(device=dict(status['device'], stale=True, status_age_s=10))['dev_mode'] is True
         link._poll_failed()
         assert link.status()['dev_mode'] is None
@@ -745,8 +749,6 @@ def test_obstacle_follows_poll_time_and_stop_follows_snapshot_sequence(tmp_path,
         assert state['status']['obstacle_stop'] is True
         assert state['ack_attribution_lost'] is True
         assert state['status_age_s'] == .25 and state['trip']['elapsed_s'] == 1.25
-        with link.recording_context() as recording:
-            assert recording['age_s'] == .25
         assert state['stop_unconfirmed'] and state['executor_stop'] == receipt
         assert state['executor_job'] is None and not state['armed']
         assert state['lease_remaining_s'] == .25
@@ -801,14 +803,17 @@ def test_poll_with_old_control_after_loss_can_show_obstacle_but_cannot_renew_lea
             link.pulse()
 
 
-def test_automatic_confirmation_still_requires_independent_robot_evidence():
+@pytest.mark.parametrize('operator', ['IPC automatic', 'IPC panel'])
+def test_robot_evidence_after_unblock(operator):
     from anodizing_web.ipc_client import stop_corroborated
     ticket = dict(stop_id='fixture', boot='ipc-boot', generation=1, received=True, halt_attempted=True)
-    proof = staffed(ticket, 'IPC automatic')
+    proof = staffed(ticket, operator)
     state, _ = status_transport_state(generation=1, receipt=proof)
     assert stop_corroborated(state, proof)
     robot = proof['devices']['robot']
     robot.update(required=True, confirmed=True, evidence=proof['devices']['agv']['evidence'])
+    assert stop_corroborated(state, proof) is (operator == 'IPC panel')
+    robot['evidence'] = dict(robot['evidence'], stop_id='old')
     assert not stop_corroborated(state, proof)
     robot.update(halt_attempted=True, evidence=dict(stop_binding(ticket), halt_monotonic=1, observed_monotonic=2))
     assert stop_corroborated(state, proof)
@@ -1103,3 +1108,26 @@ def test_review_after_an_ipc_restart_closes_the_console_stop(tmp_path, monkeypat
         assert poll() is False and not link._pending_stop()
     finally:
         link.close()
+
+
+@pytest.mark.parametrize('seconds', [14400, 0])
+def test_four_hour_list_status(tmp_path, monkeypatch, seconds):
+    from anodizing_web.ipc_client import _validate_reply
+    status, meta = status_transport_state()
+    status.update(owner='taki-dev', armed=True, armed_for='taki-dev', quality_alarm=None, recovery_ids=[],
+                  module_lease_id='lease-review', module_attestation_expired=False,
+                  transfer_progress='taki-dev · transfer 3 of 9 · running', active_job_id='transfer-3',
+                  arm_confirmation_remaining_s=seconds,
+                  module_attestation=dict(owner='taki-dev', expires_at=15000, remaining_s=seconds))
+    status['device'].update(armed=True, settings=dict(mode='wired'), log=[], results={}, connection_id=1)
+    with pytest.raises(ValueError, match='confirmation'):
+        _validate_reply('status', dict(status, transfer_progress=None))
+    if not seconds:
+        with pytest.raises(ValueError, match='confirmation'):
+            _validate_reply('status', dict(status, active_job_id=None))
+    _validate_reply('status', status)
+    with closing(idle_link(tmp_path, monkeypatch, None)) as link:
+        link.job_gateway = True
+        state = link._apply(status, meta=meta)
+        assert state['armed'] and not state['module_attestation_expired']
+        assert state['transfer_progress'] == status['transfer_progress']

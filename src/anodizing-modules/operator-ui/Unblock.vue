@@ -1,30 +1,32 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { request } from './api';
+import { holds, openSteps, parkedPause, releaseTarget, STEPS } from './agvFeedback';
 import OperatorButton from './OperatorButton.vue';
 
 // One press closes every record that needs no motion. Release Pause stays a separate motion button.
 const { agv, card } = defineProps({ agv: { type: Object, required: true }, card: Boolean });
-const STEPS = ['staff_stop', 'review', 'receipts', 'execution', 'homing'];  // The IPC accepts homing only in Dev mode.
 const message = ref(''), working = ref(false);
-const rows = computed(() => {
-  const s = agv.state;
-  return s.executor_reachable && !agv.serviceError && s.dev_holds?.nonce ? s.dev_holds.items : [];
-});
+const rows = computed(() => holds(agv));
 const find = id => rows.value.find(row => row.id === id);
-const open = computed(() => STEPS.map(find).filter(row => row && (row.id !== 'homing' || row.reset && agv.state.dev_mode === true)));
-const blocked = computed(() => open.value.length && !open.value.some(row => row.reset) ? open.value[0] : null);
-const target = computed(() => {
-  const report = agv.freshReport;
-  return !card && agv.state.dev_mode === true && !open.value.length && find('pause')?.reset && !(report?.station_arrival && report.current_station === report.target_station)
-    ? report?.target_station : null;
+const open = computed(() => openSteps(agv));
+const checkNames = { review: 'Operator check', receipts: 'Stop records', execution: 'Job check', homing: 'Station 1 check' };
+const label = computed(() => {
+  if (open.value[0]?.id === 'staff_stop') return 'Unblock · The AGV and the arm stand still';
+  return 'Unblock · ' + open.value.map(row => checkNames[row.id]).join(' and ');
 });
+const blocked = computed(() => open.value.length && !open.value.some(row => row.reset) ? open.value[0] : null);
+const sending = computed(() => !card && find('pause') && agv.state.halt_pending);
+const parked = computed(() => parkedPause(agv));
+const target = computed(() => card ? null : releaseTarget(agv));
 const refusal = () => agv.feedback('unblock')?.tone === 'failed' ? agv.feedback('unblock').text : '';
 const busy = computed(() => working.value || agv.busy ? 'Wait for the current request.' : '');
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
 // The Stop that the person saw. A press must not close the records of a new one.
 const stopId = () => agv.state.executor_stop?.stop_id;
+// A refusal describes one Stop or one Pause. The next report can replace either one.
+watch([stopId, () => Boolean(open.value.length), sending, target], () => { message.value = ''; });
 async function reset(id, stop = stopId()) {
   const ticket = agv.state.staff_stop_ticket;  // A retry must not confirm a new Stop.
   const until = Date.now() + 8000;  // The IPC can be busy between two AGV reports.
@@ -48,7 +50,7 @@ async function run(work) {
   working.value = true;
   message.value = '';
   try { await work(agv.haltRevision); }
-  catch (error) { message.value = error.status ? error.message : 'Check the IPC status.'; }
+  catch (error) { message.value = error.status ? error.message : 'No reply from the IPC. Check the IPC screen.'; }
   finally {
     await agv.refreshPorts();
     working.value = false;
@@ -64,15 +66,21 @@ const unblock = () => run(async halt => {
   }
 });
 const release = () => run(async halt => {
-  const station = target.value, generation = agv.state.stop_generation;
+  const station = target.value, here = parked.value, stop = stopId();
+  if (!station) return;
+  let generation = agv.state.stop_generation;
   if (agv.state.owner !== 'agv-page') {
-    await agv.post({ action: 'claim_owner', owner: 'agv-page' }, 'unblock');
-    if (refusal()) { message.value = refusal(); return; }
+    if (!await agv.post({ action: 'claim_owner', owner: 'agv-page' }, 'unblock')) {
+      message.value = refusal();
+      return;
+    }
+    generation = agv.state.stop_generation; // The IPC advances it when granting control.
     await agv.refreshPorts();
   }
   // The AGV moves. Send this once, and only for the target and the Stop that the person saw.
-  if (agv.haltRevision !== halt || target.value !== station || agv.state.stop_generation !== generation) {
-    message.value = 'The AGV state changed. Press Release Pause again.';
+  if (agv.haltRevision !== halt || stopId() !== stop || target.value !== station || parked.value !== here ||
+      agv.state.owner !== 'agv-page' || agv.state.stop_generation !== generation) {
+    message.value = 'The AGV state changed. Check the target in Stations & move.';
     return;
   }
   await reset('pause');
@@ -80,13 +88,15 @@ const release = () => run(async halt => {
 </script>
 
 <template>
-  <div v-if="open.length || target || message" class="grid gap-1 px-1" data-ui="safety.unblock.panel" :data-ui-key="card ? 'card' : 'side'">
+  <div v-if="open.length || sending || target || message" class="grid gap-1 px-1" data-ui="safety.unblock.panel" :data-ui-key="card ? 'card' : 'side'">
     <!-- A new Stop makes a new button. A press that started on the old one does nothing. -->
     <OperatorButton v-if="open.length" :id="card ? 'card-unblock' : 'unblock'" :key="agv.stopKey" data-ui="safety.unblock" :data-ui-key="card ? 'card' : 'side'" fluid explain
-      :label="open[0].id === 'staff_stop' ? 'Unblock · The AGV and the arm stand still' : 'Unblock'"
+      :label="label"
       :why="blocked ? `${blocked.cause} ${blocked.remedy}` : busy" @press="unblock" />
-    <OperatorButton v-if="target" id="release-pause" data-ui="safety.pause.release" motion fluid explain
-      :label="'Release Pause · The AGV drives to station ' + target + (target > 1 ? ' or home to station 1' : '')" :why="busy" @press="release" />
+    <p v-if="sending" role="status">The IPC is still sending Pause. Wait for the AGV Stop to finish.</p>
+    <OperatorButton v-if="target" :key="agv.stopKey + '-' + target + '-' + parked" id="release-pause" data-ui="safety.pause.release" motion fluid explain
+      :label="parked ? 'Release Pause at station ' + target : 'Release Pause · The AGV drives to station ' + target + (target > 1 ? ' or home to station 1' : '') +
+        (agv.state.tank_permit === 'arm' ? ' · Arm confirms tanks clear, equipment off' : '')" :why="busy" @press="release" />
     <p v-if="message" role="status" class="text-sm font-bold">{{ message }}</p>
   </div>
 </template>

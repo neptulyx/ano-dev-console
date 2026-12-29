@@ -1,8 +1,7 @@
 <!-- Adapted from Sakai Vue 5.0.0 (PrimeTek, MIT). See THIRD-PARTY-NOTICES.txt. -->
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { onMounted, onUnmounted, ref, watch } from 'vue';
 import Button from 'openvue/button';
-import Tag from 'openvue/tag';
 
 const props = defineProps({ route: String });
 const header = ref();
@@ -38,7 +37,7 @@ onUnmounted(() => {
     <header ref="header" data-ui="layout.header" class="layout-topbar sticky top-0 z-[2000]" :data-module="route.slice(2)">
         <div class="layout-topbar-nav relative flex items-center justify-between gap-2 px-(--layout-gutter) pt-1">
             <a data-ui="layout.home" href="#/agv" class="layout-topbar-logo inline-flex items-center gap-[.45rem] text-[1.2rem] font-[750]" @click="closeMenus()">
-                Dev console <Tag class="layout-dev-tag" value="DEV" />
+                Dev console
             </a>
             <nav data-ui="nav.panel" aria-label="Modules" @keydown.esc="closeMenus(true)">
                 <Button ref="mobileToggle" data-ui="layout.navigation.toggle" class="layout-mobile-menu" type="button"

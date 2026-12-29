@@ -40,6 +40,12 @@ const foundFieldType = { date: 'date', 'restart-seconds': 'number' };
 const raw = computed(() => agv.journal.log.slice(-30).reverse());
 const commands = computed(() => Object.values(agv.journal.commands).slice(-30).reverse());
 
+const fieldHint = {
+  operator: 'Your name', date: 'Day of the test', site: 'Test area', serial: 'Number on the AGV plate',
+  radio: 'Model on the radio label', vehicle: 'Number on the AGV', 'radio-channel': 'Channel on the radio',
+  reports: 'Report interval or off', restart: 'On or off', 'restart-seconds': 'Seconds before restart',
+  memory: 'Saved route setting', 'app-mode': 'Mode in the XBOT app', 'button-mode': 'Mode on the AGV',
+};
 function confirmReset(event) {
   if (agv.state.dev_mode === true && !agv.stale && agv.state.executor_reachable && agv.state.ipc_status_age_s + agv.sampleElapsed < 3) return agv.newRecord();
   confirm.require({
@@ -122,8 +128,9 @@ function download(format) {
     <Panel data-ui="agv.record.checklist" class="panel agv-surface">
       <template #header><h2>Commissioning checklist</h2></template>
       <Message severity="secondary" :pt="{ root: { role: 'note', 'aria-live': 'off' } }">
-        <strong>Before testing</strong> Confirm the robot is idle, the track is clear, a person is at the AGV’s e-stop, and fresh status is visible.
-        The AGV may restart by itself in Auto mode or when automatic restart is enabled. Check both settings before moving.
+        <strong>Before the test</strong> Check that the arm is idle. Check the track.
+        Keep a person at the AGV e-stop. Check the latest AGV report.
+        The AGV can start again in Auto mode or with automatic restart. Check both settings before a move.
       </Message>
       <div class="checklist">
         <Accordion v-for="{ number, title, instructions, watch, procedure, enabled, result, notes, evidence } in steps" :key="number" @update:value="opened">
@@ -134,16 +141,17 @@ function download(format) {
                 :severity="resultSeverity[result] ?? 'secondary'" />
             </AccordionHeader>
             <AccordionContent>
-              <p>{{ instructions }}</p>
+              <p v-if="enabled">{{ instructions }}</p>
+              <p v-else>Result and Notes are locked. Check the IPC link in Connection. Wait for the test steps.</p>
               <p>Watch for this. {{ watch }}</p>
               <div class="field-row">
                 <div class="checklist-field">
-                  <label :id="'agv-result-label-' + number" :for="'agv-result-' + number">Result</label>
+                  <label :id="'agv-result-label-' + number" :for="'agv-result-' + number">Result · Select what you saw.</label>
                   <Select :pt="{ label: { 'data-ui': 'agv.record.checklist.result', 'data-ui-key': number } }" :input-id="'agv-result-' + number" :aria-labelledby="'agv-result-label-' + number"
                     :model-value="result" :options="outcomesList" :disabled="!enabled" fluid
                     @update:model-value="updateTest(number, 'result', $event, procedure)" />
                 </div>
-                <label :for="'agv-notes-' + number">Notes
+                <label :for="'agv-notes-' + number">Notes · Give the cause of a failed test.
                   <Textarea data-ui="agv.record.checklist.notes" :data-ui-key="number" :id="'agv-notes-' + number" rows="3" :model-value="notes" :disabled="!enabled"
                     @update:model-value="updateTest(number, 'notes', $event, procedure)" />
                 </label>
@@ -174,10 +182,12 @@ function download(format) {
     </Panel>
     <Accordion class="panel agv-surface">
       <AccordionPanel data-ui="agv.record.settings" value="found-settings">
-        <AccordionHeader data-ui="agv.record.settings.toggle">Settings as found</AccordionHeader>
+        <AccordionHeader data-ui="agv.record.settings.toggle">More settings · Settings as found</AccordionHeader>
         <AccordionContent>
+          <p>Record the values before the test. These fields do not change the AGV settings.</p>
           <div class="controls found-fields">
             <label v-for="(label, key) in foundFields" :key="key" :for="'agv-found-' + key">{{ label }}
+              <small>{{ fieldHint[key] }}</small>
               <InputText data-ui="agv.record.settings.field" :data-ui-key="key" :id="'agv-found-' + key" :type="foundFieldType[key] ?? 'text'"
                 :min="key === 'restart-seconds' ? 0 : undefined" :step="key === 'restart-seconds' ? 'any' : undefined"
                 :model-value="agv.session.settings[key] ?? ''" @update:model-value="updateSetting(key, $event)" />

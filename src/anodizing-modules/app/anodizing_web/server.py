@@ -201,8 +201,8 @@ class Handler(calibration_server.Handler):
         if path in MODULE_PAGES:
             links = b'<a href="/dev/">AGV Dev console</a>'
             if self.operator_key_required:
-                links += b' <a href="/operator-key">Enroll this browser</a>'
-            stop = (b'<button type="button" id="gateway-stop">AGV and robot Stop (software)</button>'
+                links += b' <a href="/operator-key">Sign in</a>'
+            stop = (b'<button type="button" id="gateway-stop">AGV and arm Stop (software)</button>'
                     b'<output id="gateway-stop-status" role="status"></output>') if self.server.executor_link else b''
             data = data.replace(b'<body>', b'<body><nav>' + links + b'</nav>' + stop, 1)
         return data
@@ -239,16 +239,36 @@ class Handler(calibration_server.Handler):
         return f'{value}.{self._operator_signature(value)}'
 
     def operator_key_page(self):
-        return self.reply(200, b'''<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Enroll operator browser</title>
+        nonce = secrets.token_urlsafe(24)
+        page = b'''<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in to the Dev console</title>
+<style nonce="__STYLE_NONCE__">
+body { margin: 0; background: #f3f6fa; color: #192d43; font: 1rem/1.5 system-ui, sans-serif; }
+main { max-width: 26rem; margin: clamp(1rem, 12vh, 8rem) auto; background: white; border: 1px solid #cbd5e1;
+       padding: clamp(1rem, 5vw, 2rem); border-radius: .8rem; }
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 0; }
+label, button { font-weight: 650; }
+input, button { display: block; box-sizing: border-box; width: 100%; min-height: 46px; font: inherit;
+                border-radius: .4rem; padding: .6rem .8rem; }
+input { border: 1px solid #64748b; margin: .35rem 0 1rem; }
+button { font-weight: 650; background: #135398; color: white; border: 0; cursor: pointer; }
+button:hover { background: #103f73; }
+a { color: #135398; }
+:focus-visible { outline: 3px solid #1367bb; outline-offset: 3px; }
+#enrollment-status { color: #9d251e; font-weight: 600; }
+p:last-child { margin-bottom: 0; }
+</style>
 <script src="/operator-auth.js" defer></script></head>
-<body><main><h1>Enroll operator browser</h1>
+<body><main><h1>Sign in to the Dev console</h1>
+<p id="access">Use the operator key. Access lasts up to 12 hours in this browser.</p>
 <form id="operator-enrollment" method="post" action="/operator-key" autocomplete="off">
-<label for="key">Saved operator key</label>
-<input id="key" name="key" type="password" maxlength="128" required spellcheck="false">
-<button type="submit">Enroll this browser</button><p id="enrollment-status" role="status"></p></form>
-<p><a href="/dev/">Return to Dev console</a></p>
-</main></body></html>''', 'text/html; charset=utf-8')
+<label for="key">Operator key</label>
+<input id="key" aria-describedby="access enrollment-status" name="key" type="password" maxlength="128" required spellcheck="false">
+<button type="submit">Sign in</button><p id="enrollment-status" role="status"></p></form>
+<p><a href="/dev/">Back to the Dev console</a></p>
+</main></body></html>'''
+        return self.reply(200, page.replace(b'__STYLE_NONCE__', nonce.encode()),
+                          'text/html; charset=utf-8', style_nonce=nonce)
 
     def enroll_operator(self):
         if not self.operator_key_required:
@@ -256,14 +276,14 @@ class Handler(calibration_server.Handler):
         if self.headers.get('Origin') != f'http://{self.headers.get("Host")}':
             return self.reply(403, {'error': 'Request is not authorized.'})
         if self.headers.get_content_type() != 'application/x-www-form-urlencoded':
-            return self.reply(400, {'error': 'Submit the operator key form.'})
+            return self.reply(400, {'error': 'The key is missing. Enter the operator key. Press Sign in.'})
         try:
             submitted = parse_qs(self.read_body(512).decode('ascii'), strict_parsing=True, max_num_fields=1)
             key, = submitted['key']
         except (ValueError, KeyError):
-            return self.reply(400, {'error': 'Submit the operator key form.'})
+            return self.reply(400, {'error': 'The key is missing. Enter the operator key. Press Sign in.'})
         if not secrets.compare_digest(key.encode(), self.server.operator_key):
-            return self.reply(403, {'error': 'Operator key refused. Return to the enrollment page and try again.'})
+            return self.reply(403, {'error': 'The key is incorrect. Enter the operator key again. Press Sign in.'})
         return self.reply(200, {'enrollment': self._new_operator_enrollment()})
 
     def teacher_defaults(self):
@@ -434,7 +454,7 @@ class Handler(calibration_server.Handler):
     def _dev_action(self, body):
         enrollment = self.operator_enrollment()
         if not self.operator_key_required or not enrollment:
-            raise PermissionError('Enroll this browser with the operator key.')
+            raise PermissionError('Select Sign in. Enter the operator key.')
         if not self._dev_gateway_ready():
             raise PermissionError('Check the gateway key and the IPC certificate.')
         link = self.server.executor_link
@@ -456,12 +476,12 @@ class Handler(calibration_server.Handler):
                 raise ValueError('Select the AGV page or robot control.')
             return link.select_owner(body)
         if action in ('reset_ack', 'clear_stop') and not self.operator_key_required:
-            raise PermissionError('An enrolled Dev console operator key is required for this action.')
+            raise PermissionError('The Dev console needs an operator key. Check the operator key settings.')
         if (action in ('low_battery_override', 'staff_stop', 'take_back_control', 'reset_ack', 'clear_stop')
                 or action == 'wired_speed' and command == 'set_speed'):
             enrollment = self.operator_enrollment()
             if not enrollment:
-                raise PermissionError('Enroll this browser before confirming an IPC safety action.')
+                raise PermissionError('Select Sign in before you confirm this action.')
             key = self.server.operator_key if self.operator_key_required else self.server.token.encode()
             return link.submit(body, browser_enrollment=enrollment, approval_key=operator_approval.derive_key(key))
         if arm and ('module_attestation' in body or body.get('executor_owner') not in (None, 'agv-page')):
@@ -499,7 +519,7 @@ class Handler(calibration_server.Handler):
             stop = (path == '/api/agv' and (action, command) == ('send', 'stop') or
                     action == 'stop' and path in adapter.STOP_ROUTES)
             if self.operator_key_required and not stop and not self.operator_has_key():
-                raise PermissionError('Enroll this browser with the saved operator key to make changes.')
+                raise PermissionError('Select Sign in to make changes.')
             if path == '/api/ur-power':
                 if self.server.executor_link is None:
                     raise OSError('The IPC job gateway is unavailable.')
@@ -507,7 +527,7 @@ class Handler(calibration_server.Handler):
             if path == '/api/calibration-stage':
                 client, ident = self.server.stages, body['job_id']
                 if not client or not self.operator_has_key():
-                    raise PermissionError('Check enrollment and the stage client.')
+                    raise PermissionError('Check access to the IPC. Select Sign in if access has ended.')
                 with self.server.stage_lock:
                     try:
                         if action == 'start':
@@ -529,7 +549,7 @@ class Handler(calibration_server.Handler):
                     def current_enrollment():
                         enrollment = self.operator_enrollment()
                         if not enrollment:
-                            raise PermissionError('Enroll this browser before confirming Bluetooth speed maintenance.')
+                            raise PermissionError('Select Sign in before you change the speed with Bluetooth.')
                         return enrollment
 
                     current_enrollment()

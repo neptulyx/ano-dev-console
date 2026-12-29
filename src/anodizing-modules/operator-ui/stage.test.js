@@ -96,7 +96,7 @@ it.each(['old','new'])('checks the saved project on reload with hash %s',async d
   await flushPromises();
   expect(read).toHaveBeenCalledWith('/api/teacher-project?project=left');
   expect(again.get('[data-ui="stage.hash"]').element.value).toBe(digest==='old'?'old':'');
-  if (digest==='new') expect(again.text()).toContain('The project changed');
+  if (digest==='new') expect(again.text()).toContain('The teaching changed');
   again.unmount();
 });
 
@@ -153,6 +153,7 @@ it('offers one Arm reply for body collection', async () => {
   await flushPromises();
   expect(request.mock.calls[0][1].params).toMatchObject({stage:'collect',agv_off:true});
   expect(w.get('[data-ui="stage.accept"]').text()).toBe('Arm for this job');
+  expect(w.getComponent('[data-ui="stage.accept"]').props('severity')).toBe('warn');
   await w.get('[data-ui="stage.accept"]').trigger('click');
   expect(request.mock.calls[1][1]).toMatchObject({prompt,value:true});
   w.unmount();
@@ -170,4 +171,28 @@ it.each([true, false])('keeps an uncertain stage ID unless refused before submit
   expect(w.get('[data-ui="stage.start"]').element.disabled).toBe(!beforeSubmit);
   w.unmount();
   sessionStorage.clear();
+});
+
+it('keeps the project hash in More settings and names the save stage', async () => {
+  sessionStorage.setItem('stageName','save_location');
+  const w = mount(Stage, { global:{plugins:[OpenVue]} });
+  await w.get('[data-ui="stage.panel"]').trigger('click');
+  expect(w.get('[data-ui="stage.settings"]').text()).toBe('More settings');
+  expect(w.get('.operator-disclosure:has([data-ui="stage.settings"]) [data-ui="stage.hash"]').exists()).toBe(true);
+  expect(w.text()).toContain('Save location');
+  w.unmount();
+});
+
+it('puts the next action beside a UR10e Stop on the stage page', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  sessionStorage.clear();
+  const reason = 'Robot is in protective stop; clear it on the pendant before continuing';
+  request.mockResolvedValueOnce({ stage: 'preview', state: 'done', result: { outcome: 'failed', reason } });
+  const w = mount(Stage, {global:{plugins:[OpenVue]}});
+  await w.get('[data-ui="stage.panel"]').trigger('click');
+  await w.get('[data-ui="stage.start"]').trigger('click');
+  await flushPromises();
+  expect(w.get('[role="alert"]').text()).toContain('The UR10e reports a protective stop. Check the arm. Clear the message on the pendant.');
+  expect(w.text()).toContain(reason);
+  w.unmount();
 });

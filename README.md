@@ -5,7 +5,7 @@ Bluetooth tools. The AGV page sends station calls and software Stop to the IPC.
 The IPC executes the hardware jobs.
 
 The calibration submodule supplies the Calibration, Teaching, and Pick/place
-pages. The console builds these pages as tabs. Enroll the browser to open them.
+pages. The console builds these pages as tabs. Sign in to open them.
 The station proxy sends their requests to the IPC through `ANODIZING_STATION3_SOCKET`.
 
 ## Start the console

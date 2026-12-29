@@ -11,7 +11,7 @@ from threading import Event, Thread
 
 from . import agv
 from .battery_history import read_history
-from .ipc_protocol import (AdmissionRefused, LOW_BATTERY_OVERRIDE_S, MODULE_ATTESTATION_S,
+from .ipc_protocol import (AdmissionRefused, LIST_ARM_S, LOW_BATTERY_OVERRIDE_S, MODULE_ATTESTATION_S,
                            STOP_PROOF_VERSION, finite, stop_binding,
                            stopped, valid_stop_trigger, validate_measured_rows)
 from .job_client import Client as JobClient, calibration_key, READ_OPERATIONS as READS
@@ -101,7 +101,7 @@ def stop_corroborated(status, report):
                        for key, value in stop_binding(current).items())):
             return False
         if (proof == 'staffed' and evidence.get('operator') == operator
-                and (operator == 'Dev console' or name == 'agv' and operator in ('IPC panel', 'IPC automatic'))):
+                and (operator in ('Dev console', 'IPC panel') or name == 'agv' and operator == 'IPC automatic')):
             continue
         if (device_proof.get('halt_attempted') is not True
                 or not all(finite(evidence.get(key)) for key in ('halt_monotonic', 'observed_monotonic'))
@@ -234,8 +234,11 @@ def _validate_reply(operation, value):
             _reply_fields(value, manual_travel_missing_evidence=(bool,))
         if 'wired_link_managed' in value:
             _reply_fields(value, wired_link_managed=(bool,))
-        if value.get('manual_travel_until') is not None:
-            _reply_fields(value, manual_travel_until=(int, float), manual_travel_min_battery=(int, float))
+        if 'manual_travel_unlimited' in value:
+            _reply_fields(value, manual_travel_unlimited=(bool,))
+        if value.get('manual_travel_until') is not None or value.get('manual_travel_unlimited'):
+            deadline = (empty,) if value.get('manual_travel_unlimited') else (int, float)
+            _reply_fields(value, manual_travel_until=deadline, manual_travel_min_battery=(int, float))
             if not 0 <= value['manual_travel_min_battery'] <= 100:
                 raise ValueError('Malformed manual travel battery floor.')
     elif operation == 'heartbeat':
@@ -290,9 +293,11 @@ def _validate_reply(operation, value):
             attestation = value['module_attestation']
             if attestation is not None:
                 _reply_fields(attestation, owner=(str,), expires_at=(int, float), remaining_s=(int, float))
+                listing = value.get('transfer_progress')
                 if (attestation['owner'] != value.get('armed_for') or value['module_attestation_expired']
                         or not finite(attestation['expires_at']) or not finite(attestation['remaining_s'])
-                        or not 0 < attestation['remaining_s'] <= MODULE_ATTESTATION_S):
+                        or not 0 <= attestation['remaining_s'] <= (LIST_ARM_S if listing else MODULE_ATTESTATION_S)
+                        or not attestation['remaining_s'] and not (listing and value.get('active_job_id'))):
                     raise ValueError('Invalid executor module Arm confirmation.')
         check = value['operator_check']
         if check is not None:
@@ -325,7 +330,7 @@ def _validate_reply(operation, value):
         if 'evidence_faults' in value and (not isinstance(value['evidence_faults'], dict)
                 or not all(isinstance(reason, str) for reason in value['evidence_faults'].values())):
             raise ValueError('Malformed executor evidence faults.')
-        for key in ('active_job_id', 'latest_job_id', 'latest_manual_job_id'):
+        for key in ('active_job_id', 'latest_job_id', 'latest_manual_job_id', 'latest_work_id'):
             if key in value:
                 _reply_fields(value, **{key: (str, empty)})
                 if value[key] is not None and not ID.fullmatch(value[key]):

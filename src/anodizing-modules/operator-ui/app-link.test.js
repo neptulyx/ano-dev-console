@@ -259,11 +259,11 @@ it.each([['teaching', 'agv'], ['agv', 'teaching']])('retries a pending Stop from
   Object.assign(status, confirmed(first, 3));
   await vi.advanceTimersByTimeAsync(600);
   expect(app.get('#agv-stop-outcome').text()).toContain('Stop is unconfirmed');
-  expect(app.text()).not.toContain('Feedback confirmed Stop');
+  expect(app.text()).not.toContain('The device reports confirm Stop');
   Object.assign(status, confirmed(current, 4));
   await vi.advanceTimersByTimeAsync(600);
   expect(app.get('#agv-stop-outcome').text()).toContain('Stopped status confirmed');
-  expect(app.text()).toContain('Feedback confirmed Stop');
+  expect(app.text()).toContain('The device reports confirm Stop');
 });
 
 it('warns on Teaching when the second Stop fails after a confirmed Stop', async () => {
@@ -274,7 +274,7 @@ it('warns on Teaching when the second Stop fails after a confirmed Stop', async 
   await escape();
   expect(app.get('#agv-stop-outcome').text()).toContain('Stop is unconfirmed');
   expect(app.text()).not.toContain('Stopped status confirmed');
-  expect(app.text()).not.toContain('Feedback confirmed Stop');
+  expect(app.text()).not.toContain('The device reports confirm Stop');
   await navigate('agv');
   await app.get('#agv-stop').trigger('click');
   await flushPromises();
@@ -282,7 +282,7 @@ it('warns on Teaching when the second Stop fails after a confirmed Stop', async 
   await navigate('teaching');
   expect(app.get('#agv-stop-outcome').text()).toContain('Stop is unconfirmed');
   expect(app.text()).not.toContain('Stopped status confirmed');
-  expect(app.text()).not.toContain('Feedback confirmed Stop');
+  expect(app.text()).not.toContain('The device reports confirm Stop');
 });
 
 it('sends transfer Stop once before status and keeps both priority requests alive while pending', async () => {
@@ -383,7 +383,6 @@ it('shows the shared loop in Pick/place and sends Escape through priority Stop w
 
 import PickPlacePage from '@station/PickPlacePage.vue';
 import { useTankTransfer } from '@station/useTankTransfer';
-import { ref } from 'vue';
 
 it('allows only a read-only role check without Arm', async () => {
   const calls = [];

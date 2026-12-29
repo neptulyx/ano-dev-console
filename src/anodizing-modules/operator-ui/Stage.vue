@@ -1,4 +1,5 @@
 <script setup>
+import { jobMessage } from '@station/remedies';
 import { ref, computed, watch, onUnmounted } from 'vue';
 import Button from 'openvue/button';
 import Select from 'openvue/select';
@@ -17,16 +18,35 @@ watch([stage, station, tank], ([name, place, tag]) => {
   sessionStorage.setItem('stageStation', place ?? '');
   sessionStorage.setItem('stageTank', tag ?? '');
 });
+const labels = {
+  preview: 'Camera preview', board: 'Check board', plan: 'Plan views', collect: 'Collect views',
+  reference: 'Capture reference', teach: 'Teach PICK', locate: 'Locate marker', save_location: 'Save location',
+};
+const hints = {
+  preview: 'Check the focus and the markers.', board: 'Keep the full board in view.',
+  plan: 'The IPC takes control of the arm. This can interrupt a program. The arm does not move.',
+  collect: 'Use the body camera. Attach the board to the flange. Arm for this job starts arm motion.',
+  reference: 'Keep the full marker in view. A new reference needs a new PICK position.',
+  teach: 'Use the pendant to put the arm at the PICK position.', locate: 'Keep the full marker in view.',
+  save_location: 'Select the station and tank for this teaching.',
+};
+const checkNames = {mount: 'camera mount', visibility: 'board visibility', area: 'work area', scene_reviewed: 'Tool box', agv_off: 'AGV'};
+const progress = computed(() => {
+  const current = job.value;
+  if (current.prompt) return 'Check the result below.';
+  if (current.state === 'running') return 'In progress';
+  return ({succeeded:'Complete', failed:'Failed', stopped:'Stopped'})[current.result?.outcome] || 'Check the result.';
+});
 const confirmed = ref(false), hash = ref('');
 const checks = ref({});
 function clearChecks() { confirmed.value = false; checks.value = {}; }
 watch(() => props.page, clearChecks);
 const setup = computed(() => ({
-  mount: 'The camera mount is rigid. The board is flat and measured. For Body, attach it to the flange. For Arm, keep it stationary.',
-  visibility: 'The full board is visible. The robot is stationary.',
-  area: 'The work area is clear. The emergency stop is accessible.',
-  scene_reviewed: 'I reviewed and saved the Tool box scene for this robot and camera.',
-  ...(stage.value === 'collect' ? { agv_off: 'The robot base cannot move.' } : {}),
+  mount: 'The camera mount is tight. The board is flat. Its dimensions are correct.',
+  visibility: 'The camera sees the full board. The arm is still.',
+  area: 'The work area is clear. The physical e-stop is in reach.',
+  scene_reviewed: 'The saved Tool box matches this arm and camera.',
+  ...(stage.value === 'collect' ? { agv_off: 'The AGV cannot move.' } : {}),
 }));
 const automatic = computed(() => ['plan', 'collect'].includes(stage.value));
 const missing = computed(() => Object.keys(setup.value).filter(key => !checks.value[key]));
@@ -42,8 +62,8 @@ watch(() => props.ready, async (ready, _, cleanup) => {
     const result = await read('/api/teacher-project?' + new URLSearchParams({ project }));
     if (!current || id.value || hash.value) return;
     if (result.project_sha256 === saved) hash.value = saved;
-    else notice.value = 'The project changed. Check the project and its SHA-256 before use.';
-  } catch { if (current && !id.value) notice.value = 'Cannot read the project. Check the station link and the project SHA-256.'; }
+    else notice.value = 'The teaching changed. Check the project hash in More settings.';
+  } catch { if (current && !id.value) notice.value = 'Cannot read the teaching. Check the IPC link. Check the project hash in More settings.'; }
 }, { immediate: true });
 watch(() => props.available, available => { if (available && id.value && !busy.value) send('poll'); }, { immediate: true });
 onUnmounted(() => { closed = true; clearTimeout(timer); });
@@ -66,7 +86,8 @@ async function send(action, extra = {}) {
     if (next.state === 'running') timer = setTimeout(() => send('poll'), 750);
   } catch (e) {
     if (action === 'start' && e.beforeSubmit) clearId();
-    error.value = e.message;
+    error.value = jobMessage(e.operatorMessage || e.message || 'No reply from the IPC. Check the IPC link.');
+    if (e.hint) error.value += ' ' + e.hint;
     if (!closed && action === 'poll') timer = setTimeout(() => send('poll'), 1500);
   }
   finally { busy.value = false; }
@@ -90,39 +111,60 @@ function start() {
 <template>
   <Disclosure toggle-id="stage.panel" @toggle="clearChecks">
     <template #heading>IPC Calibration stages</template>
-    <fieldset :disabled="busy || job?.state === 'running'">
-      <label>Stage <Select data-ui="stage.name" v-model="stage" @change="clearChecks"
-        :options="['preview','board','plan','collect','reference','teach','locate','save_location']" /></label>
+    <fieldset class="grid gap-3" :disabled="busy || job?.state === 'running'">
+      <label>Stage <Select fluid :option-label="value => labels[value]" data-ui="stage.name" v-model="stage" @change="clearChecks"
+        :options="Object.keys(labels)" /><small>{{ hints[stage] }}</small></label>
       <template v-if="automatic">
-        <p v-if="stage === 'collect'">Body camera only. Attach the board to the flange. The robot moves after you select Arm.</p>
-        <p v-else>Plan uses RTDE control. It can interrupt a robot program. It sends no moves.</p>
+        <p v-if="stage === 'plan'">For the body camera, attach the board to the flange. For the arm camera, keep the board still.</p>
         <label v-for="(text, key) in setup" :key="key">
           <Checkbox data-ui="stage.setup" :data-ui-key="key" binary v-model="checks[key]" />{{text}}
         </label>
       </template>
-      <label v-if="stage === 'reference'"><Checkbox data-ui="stage.tcp" binary v-model="confirmed" />The active TCP matches the project.</label>
+      <label v-if="stage === 'reference'"><Checkbox data-ui="stage.tcp" binary v-model="confirmed" />The active tool center point (TCP) matches the teaching.</label>
       <label v-if="stage === 'teach'"><Checkbox data-ui="stage.fixed" binary v-model="confirmed" />The marker and object stayed in position.</label>
-      <label v-if="['teach','locate','save_location'].includes(stage)">Project SHA-256 <InputText data-ui="stage.hash" v-model="hash" /></label>
-      <template v-if="stage === 'save_location'">
-        <label>Station <InputNumber data-ui="stage.station" :min="2" :max="255" v-model="station" /></label>
-        <label>Tank tag <InputNumber data-ui="stage.tank" :min="1" :max="16" v-model="tank" /></label>
+      <div v-if="stage === 'save_location'" class="grid gap-3 sm:grid-cols-2">
+        <label>Station <InputNumber data-ui="stage.station" :min="2" :max="255" v-model="station" />
+          <small>Use the station at the tank.</small></label>
+        <label>Tank <InputNumber data-ui="stage.tank" :min="1" :max="16" v-model="tank" />
+          <small>Use the number on the tank tag.</small></label>
+      </div>
+      <template v-if="['teach','locate','save_location'].includes(stage)">
+        <p v-if="!hash">Select Capture reference for a new teaching. For a saved teaching, check the project hash in More settings.</p>
+        <Disclosure toggle-id="stage.settings"><template #heading>More settings</template>
+          <label>Project hash (SHA-256) <InputText fluid data-ui="stage.hash" v-model="hash" />
+            <small>Use the hash for the current teaching.</small></label>
+        </Disclosure>
       </template>
       <p v-if="notice" role="alert">{{ notice }}</p>
-      <p v-if="automatic && missing.length" role="status">Incomplete checks · {{ missing.map(key => key.replace('_', ' ')).join(', ') }}</p>
-      <p v-if="!available">The stage service is unavailable.</p>
-      <Button data-ui="stage.start" :disabled="!available || !!id || (automatic && missing.length > 0)" @click="start">Start stage</Button>
+      <p v-if="automatic && missing.length" role="status">Check {{ missing.map(key => checkNames[key]).join(', ') }}.</p>
+      <p v-if="!available">The stage service is unavailable. Check the IPC link and the stage settings on the Dev console server.</p>
+      <p v-else-if="id && !error">{{ job?.prompt ? 'Finish the review below.' : 'Wait for the current job.' }}</p>
+      <Button class="justify-self-start" data-ui="stage.start" :disabled="!available || !!id || (automatic && missing.length > 0)" @click="start">Start stage</Button>
     </fieldset>
-    <p v-if="error" role="alert">{{error}} <Button v-if="id" data-ui="stage.check" :disabled="busy" @click="send('poll')">Check job</Button></p>
+    <p v-if="error" role="alert">{{error}} <span v-if="id">Press Check job for the current result.</span> <Button v-if="id" data-ui="stage.check" :disabled="busy" @click="send('poll')">Check job</Button></p>
     <template v-if="job">
-      <p>{{ (job.camera_mount || job.result?.camera_mount) === 'body' ? 'Body camera' : 'Arm camera' }} · {{job.stage}} {{job.progress}} {{job.state}} {{job.result?.outcome}} {{job.result?.reason || job.error}}</p>
+      <p role="status">
+        <span v-if="job.camera_mount || job.result?.camera_mount">{{ (job.camera_mount || job.result?.camera_mount) === 'body' ? 'Body camera' : 'Arm camera' }} · </span>
+        {{ labels[job.stage] || 'Stage' }} · {{ progress }}
+      </p>
+      <p v-if="job.result?.reason || job.error" role="alert">{{ jobMessage(job.result?.reason || job.error) }}</p>
+      <Disclosure v-if="(job.result?.reason || job.error) && jobMessage(job.result?.reason || job.error) !== (job.result?.reason || job.error)" toggle-id="stage.report">
+        <template #heading>Full report</template>{{ job.result?.reason || job.error }}
+      </Disclosure>
       <img v-if="job.image_jpeg_base64" :src="'data:image/jpeg;base64,'+job.image_jpeg_base64" alt="Latest camera image">
       <p v-if="job.stage === 'plan' && job.prompt">
-        Check the image, angles and planned views.
+        {{ job.output.views }} views · Tilt {{ job.output.tilt_deg }}° · Roll {{ job.output.roll_deg }}°.
+        Check the image and the plan in More settings.
         {{job.output.collision_scope === 'supervised_self' ? 'The checks exclude external objects.' : 'Check the cell coverage.'}}
       </p>
-      <pre>{{job.result?.output || job.output}}</pre>
-      <div v-if="job.prompt">
-        <Button data-ui="stage.accept" :disabled="busy" @click="send('reply',{prompt:job.prompt,value:true})">{{job.stage === 'collect' ? 'Arm for this job' : job.stage === 'save_location' ? 'Save location' : job.stage === 'teach' ? 'Save pick' : 'Review complete'}}</Button>
+      <p v-if="job.stage === 'teach' && job.prompt">Check the TCP in More settings. Keep the arm still.</p>
+      <p v-if="job.stage === 'save_location' && job.prompt">Station {{ job.output.station }} · Tank {{ job.output.tank }}</p>
+      <Disclosure v-if="job.result?.output || job.output" toggle-id="stage.result">
+        <template #heading>More settings · Stage result</template>
+        <pre class="whitespace-pre-wrap break-words">{{job.result?.output || job.output}}</pre>
+      </Disclosure>
+      <div v-if="job.prompt" class="controls">
+        <Button data-ui="stage.accept" :severity="job.stage === 'collect' ? 'warn' : undefined" :disabled="busy" @click="send('reply',{prompt:job.prompt,value:true})">{{job.stage === 'collect' ? 'Arm for this job' : job.stage === 'save_location' ? 'Save location' : job.stage === 'teach' ? 'Save PICK' : 'Review complete'}}</Button>
         <Button data-ui="stage.cancel" :disabled="busy" @click="send('reply',{prompt:job.prompt,value:false})">Cancel</Button>
       </div>
     </template>

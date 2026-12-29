@@ -1,4 +1,4 @@
-"""Cache-only projection for operator views and recording."""
+"""Cache-only projection for operator views."""
 from math import isfinite
 
 from . import agv
@@ -61,8 +61,3 @@ def project(sample, extra_variables, now):
     return dict(schema_version=1, generated_at=agv.timestamp(),
                 agv=dict(connection_id=connection_id, sequence=sequence),
                 variables=sorted((*agv_state(sample, now), *extra_variables), key=lambda variable: variable['id']))
-
-
-def read(connection, extra_variables=()):
-    sample = connection.state_sample()
-    return project(sample, extra_variables, sample[9])

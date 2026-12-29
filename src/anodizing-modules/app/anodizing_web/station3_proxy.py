@@ -14,7 +14,7 @@ HOST = '127.0.0.1:18891'
 SETTINGS = '/api/settings'
 GET = {
     SETTINGS, '/api/status', '/api/tank-transfer', '/api/manual-pick-place', *adapter.TOOL_ROUTES,
-    '/api/teacher-state', '/api/calibration-defaults', '/api/calibration/scenes', '/api/calibration/files', '/api/calibration-handoff', '/api/teacher-defaults',
+    '/api/teacher-state', '/api/calibration-defaults', '/api/calibration/scenes', '/api/calibration/box-view', '/api/calibration/files', '/api/calibration-handoff', '/api/teacher-defaults',
     '/api/teacher-project', '/api/teacher-file', '/api/teacher-snapshot', '/api/teaching-image',
     '/preview/ur10e-model.json', '/preview/collision-scene.example.json',
 }
@@ -86,7 +86,7 @@ def safe_submission(path, body):
                 or (path == '/api/manual-control' and action == 'cancel-unconfirmed'))
     if path == '/api/calibration':
         # The camera and pose actions only read.
-        return action in ('simulate', 'scene', 'scene-read', 'scene-replace', 'scene-delete', 'scene-rename', 'camera-save', 'camera-delete', 'tool-save', 'tool-delete', 'preview-calibration', 'solve', 'verify',
+        return action in ('simulate', 'scene', 'scene-read', 'scene-replace', 'scene-delete', 'scene-rename', 'tank-boxes', 'camera-save', 'camera-delete', 'tool-save', 'tool-delete', 'preview-calibration', 'solve', 'verify',
                           'intrinsics', 'calibrate', 'camera', 'camera-preview', 'pose')
     if path == '/api/manual-pick-place':
         return action in ('prepare', 'review_repeat', 'read_travel', 'save_travel')
@@ -156,7 +156,7 @@ class StationProxy:
         if (not handler.authorized(token=False) or len(handler.headers.get_all('Origin', [])) > 1
                 or (handler.command == 'POST' and 'Origin' not in handler.headers)
                 or not handler.operator_key_required or not handler.operator_has_key()):
-            return reply(403, {'error': 'Enroll this browser to use the IPC.'})
+            return reply(403, {'error': 'Select Sign in to use the IPC.'})
         if not self.path:
             return reply(503, {'error': 'The IPC is not connected.'})
         target = handler.path.removeprefix('/station3')
@@ -180,7 +180,7 @@ class StationProxy:
                     return reply(400, {'error': 'Check the request ID.'})
         enrollment = handler.operator_enrollment()
         if not enrollment:
-            return reply(403, {'error': 'Enroll this browser again.'})
+            return reply(403, {'error': 'Access has ended. Select Sign in.'})
         # operator_enrollment verified the signature and expiry of this header.
         expires = int(handler.headers['X-Operator-Enrollment'].partition('.')[0])
         enrollment = (enrollment, expires)

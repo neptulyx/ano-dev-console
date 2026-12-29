@@ -71,6 +71,12 @@ it('ages lease and trip time locally and marks the configured battery floor', ()
   expect(result.battery).toMatchObject({ floor: .2, ratio: .38 });
 });
 
+it('fits a list Arm in the meter and counts the last two minutes in seconds', () => {
+  const list = { ...state, transfer_progress: 'taki-dev · transfer 1 of 3 · running', arm_confirmation_limit_s: 14400 };
+  expect(models({ ...list, arm_confirmation_remaining_s: 14397 }, 0).arm.label).toBe('240 min');
+  expect(models({ ...list, arm_confirmation_remaining_s: 119 }, 0).arm.label).toBe('119 s left');
+});
+
 it('empties each countdown at its limit without changing warning thresholds', () => {
   const trip = { crossed: 0, total: 3, elapsed_s: 0, cap_s: 40, no_progress_s: 0, watchdog_s: 20 };
   const fresh = models({ ...state, lease_remaining_s: 10, trip }, 0);

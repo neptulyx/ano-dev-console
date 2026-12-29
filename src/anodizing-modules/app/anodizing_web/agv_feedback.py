@@ -1,7 +1,7 @@
 """Operator guidance for Katana AGV and Bluetooth refusals.
 
 Keep legacy executor strings at the boundary. The controller and its journals
-keep their original values, and unknown reasons remain visible.
+keep their original values. The code field keeps an unknown reason.
 """
 import re
 from datetime import datetime, timezone
@@ -15,21 +15,21 @@ from .agv import (ACK_RESET_INTERRUPTED, CALL_ACK_UNAVAILABLE, DEVICE_STOP, NOT_
 COPY = {
     'agv_external_stop': (None, 'Release the e-stop and follow the AGV recovery guidance.', (DEVICE_STOP,)),
     'agv_did_not_start': (None, '', (NOT_STARTED,)),
-    'position_lost': (None, '', (REHOME,)),
+    'position_lost': (None, '', (REHOME, 'Check the IPC screen. Complete the station 1 steps before you request control.')),
     'off_marker_target': (None, '', (OFF_MARKER_TARGET,)),
     'paused_target': (None, '', ()),
     'stale_item_state': (None, '', ('Select the current item state. Confirm the setup again.',)),
     'battery_history': (None, 'Wait for the IPC battery history to be available.', ('Battery history unavailable.',)),
     'gateway_unavailable': (
-        "The IPC job gateway is unavailable.",
-        "Check the IPC gateway.",
+        "The IPC cannot accept jobs.",
+        "Check the IPC link in Connection.",
         ("Job gateway unavailable.",
          "The IPC HTTPS gateway is not ready.",
          "The job gateway is unavailable.", "The IPC job gateway is unavailable."),
     ),
     'executor_unreachable': (
         "The IPC on the AGV is not answering.",
-        "Check that the AGV is powered on. Check the line-link alert before reconnecting.",
+        "Check the AGV power. Check the network connection on the laptop.",
         ("Executor status unavailable.",
          "Executor unavailable. Bluetooth settings are read-only.",
          "Executor unavailable. Use the AGV e-stop if needed.",
@@ -43,8 +43,8 @@ COPY = {
         ("adapter_no_link",),
     ),
     'not_armed': (
-        "The AGV is disarmed for station and movement commands.",
-        "When the AGV is safely stopped, select the AGV page as owner if shown, then Arm.",
+        "The AGV is disarmed.",
+        "Check that the AGV has stopped. Press Select AGV page if necessary. Switch on Arm.",
         ("Arm explicitly and refresh the Stop generation before submitting.",
          "Review the current executor status and arm before requesting a station.",
          "Arm the AGV.",
@@ -52,29 +52,29 @@ COPY = {
          "not_armed",),
     ),
     'owner_arm': (
-        "The AGV page is not the armed job owner.",
-        "Select AGV page as the job owner and Arm when the AGV is safely stopped.",
+        "Arm does not apply to the AGV page.",
+        "Check that the AGV has stopped. Press Select AGV page. Switch on Arm.",
         ("Select the AGV page as job owner and Arm for it before calling a station.",
          "Select the AGV page owner.",),
     ),
     'stale_status': (
-        "Katana has no fresh AGV status.",
-        "Press Query status. Check the connection if a new reading does not arrive.",
+        "The AGV report is late.",
+        "Select Connection. Press Query status. If there is no reply, check the AGV link.",
         ("AGV status is stale. Check the radio and reconnect on the AGV page.",
          "Device feedback is stale or retained simulation state is unknown.",
          "Manual travel requires fresh AGV status.",
          "stale_status",),
     ),
     'arm_feedback': (
-        "Arm requires a fresh reading showing the AGV stopped and fault-free.",
-        "Press Query status and check that the AGV is stopped and the reported fault is clear.",
+        "Arm needs a current report. The AGV must be stationary and free of faults.",
+        "Select Connection. Press Query status. Check the speed and the fault report.",
         ("AGV movement needs fresh vehicle status with no fault or obstacle.",
          "Arm requires fresh stopped wired feedback without faults.",
          "Connect and verify fresh stopped feedback before arming.",),
     ),
     'battery_floor': (
-        "The AGV battery reserve check did not pass.",
-        "Charge the AGV if needed, then press Query status and verify its battery reading.",
+        "The battery check failed.",
+        "Charge the AGV if necessary. Select Connection. Press Query status. Check the battery level.",
         ("Insufficient battery reserve for job and recovery.",
          "Insufficient battery reserve for travel and recovery.",
          "Invalid simulated reserve reading.",
@@ -96,13 +96,13 @@ COPY = {
     ),
     'low_battery_approval': (
         None,
-        "Refresh the AGV page and confirm again. Check IPC approval setup if it persists.",
+        "Reload the AGV page. Check the battery level before you try again.",
         ("A current enrolled browser approval is required for the low-battery override.",
          "The IPC browser approval key is unavailable.",),
     ),
     'staff_stop_signer_unavailable': (
-        "The IPC cannot verify staffed Stop approval.",
-        "Check the IPC browser approval key before enabling travel.",
+        "The IPC cannot approve a Stop.",
+        "Check the key for Stop approval on the IPC.",
         ("Managed travel requires a working staffed Stop approval key.",
          "The IPC needs a working staffed Stop approval key before managed travel.",),
     ),
@@ -113,7 +113,7 @@ COPY = {
     ),
     'dev_ack_reset': (
         None,
-        'Stay at the e-stop. Review the wired status before trying again.',
+        "Stay at the e-stop. Check the wired link. A new AGV report cannot replace a lost reply.",
         (ACK_RESET_INTERRUPTED,
          'AGV link reset is available only in dev mode.',
          'Clear Stop is available only in dev mode.', 'Wait for AGV feedback to confirm the current Stop.',
@@ -124,11 +124,12 @@ COPY = {
          'Wait for the AGV wire to be idle before resetting the link.',
          'Wired acknowledgement attribution is already available.',
          'An enrolled Dev console operator key is required for this action.',
+         'The Dev console needs an operator key. Check the operator key settings.',
          'Invalid ACK reset record.'),
     ),
     'staff_stop_disarm': (
         None,
-        "Verify the AGV is disarmed and the job has finished before reviewing the Stop ticket.",
+        "Check that the AGV is disarmed. Wait for the job to end. Check the Stop record.",
         ("Disarm the AGV before confirming Stop.",),
     ),
     'staff_stop_review': (
@@ -145,13 +146,13 @@ COPY = {
     ),
     'agv_fault': (
         "The AGV reports a fault.",
-        "Check the AGV, clear the reported fault when safe, then press Query status.",
+        "Check the AGV. Clear the fault when safe. Select Connection. Press Query status.",
         ("agv_fault",
          "fault",),
     ),
     'obstacle_stop': (
         None,
-        "Check the track and clear any obstacle when safe, then press Query status.",
+        "Stay clear. The AGV can move when the track is clear. Check the track.",
         ("AGV obstacle stop exceeded 30 s. Clear the line before starting a new run.",
          "AGV obstacle stop is active or unavailable. Park the AGV before robot work.",
          "Clear the AGV obstacle stop before manual travel.",
@@ -159,7 +160,7 @@ COPY = {
     ),
     'station_range': (
         "The requested station is outside the learned range.",
-        "Teach the missing stations using the XBOT station-learning procedure, then press Query status.",
+        "Use the XBOT procedure to teach the missing stations. Select Connection. Press Query status.",
         ("AGV station learning is unverified. Learn the route before calling a station.",
          "station_range",),
     ),
@@ -170,25 +171,26 @@ COPY = {
          "The saved AGV station must be an integer from 1 to 255.",),
     ),
     'station_mode': (
-        "The AGV needs station-call mode for this command.",
-        "Select station-call mode in the XBOT app, then press Query status.",
+        "This action needs station-call mode.",
+        "Select station-call mode in the XBOT app. Select Connection. Press Query status.",
         ("AGV left station-call mode or the reviewed station is unavailable.",
          "Pick/place needs station-call mode to verify and call learned stations. Enable the station-call function in the XBOT app before starting a new run.",
          "Resume needs the station-call function. In standard mode, use Forward/Reverse.",
          "Station call needs the station-call function, set in the XBOT app. In standard mode, use Forward/Reverse.",),
     ),
     'travel_window_closed': (
-        "The supervisor's manual travel window has ended.",
-        "Ask the supervisor to review the travel window before making another call.",
-        ("The isolated test track window expired.",
+        "The travel period has ended.",
+        "Check the travel period on the IPC.",
+        ("The travel period has ended. Check the travel period on the IPC.",
+         "The isolated test track window expired.",
          "The manual travel window expired before dispatch.",
          "The manual travel window expired.",
          "Travel window closed.",
          "travel_window_closed",),
     ),
     'travel_disabled': (
-        "Live travel or dips are disabled for this mode.",
-        "Ask the supervisor to check the supervised travel setup and interlocks.",
+        "This mode blocks travel or a dip.",
+        "Check the travel settings on the IPC. Check the signals for the tank and equipment.",
         ("Phase 1 live station visits are disabled.",
          "Phase 1 live travel is disabled.",
          "Recipe and programme travel and live dips are disabled.",
@@ -196,8 +198,8 @@ COPY = {
          "live_travel_disabled",),
     ),
     'attestation': (
-        "The confirmation for this station call is missing, expired, already used, or for a different call.",
-        "Select the station again and confirm the folded arm and clear track and tank equipment from the e-stop.",
+        "This station call needs a new check.",
+        "Select the station again. At the e-stop, check the folded arm, the path and the tank equipment.",
         ("Give a fresh confirmation for this station call. \"I am at the e-stop, the arm is folded, and the path and tank equipment are clear.\"",
          "Live manual travel requires the operator’s per-call confirmation. Ask the operator to use the AGV page.",
          "The confirmation must match the station call ID.",
@@ -207,8 +209,8 @@ COPY = {
     'panel_confirmation': (None, '', ("The panel confirmation expired. Hold again.",
                                       "The IPC already received this confirmation. Hold again.",)),
     'resume_confirmation': (
-        "The Resume confirmation is missing, expired, or for a different action.",
-        "Review the remembered target and confirm Resume from the e-stop.",
+        "Resume needs a new check.",
+        "At the e-stop, check the target station before you press Resume.",
         ('Give a fresh confirmation for this Resume. "I am at the e-stop, the arm is folded, and the path and tank equipment are clear."',),
     ),
     'resume_scope': (
@@ -231,28 +233,29 @@ COPY = {
     ),
     'module_attestation': (
         None,
-        "Review the current module on the AGV page and confirm Arm at the e-stop.",
+        "Check which page has control. Use Arm at the e-stop.",
         ("The module Arm confirmation expired. Confirm and Arm again.",
          "Enter the operator name and confirm at the e-stop before arming this module.",
          "Confirm and Arm for this module at the e-stop before requesting a move.",),
     ),
     'track_interlocks': (
-        "The required travel interlocks have no clear, current reading.",
-        "Ask the supervisor to verify the folded arm, battery reserve, and tank and equipment clearance for this track.",
+        "The IPC cannot confirm that the AGV can travel.",
+        "Check the travel pose and the battery. Check the tank and equipment signals.",
         ("Fresh clear tank and equipment-off evidence is required before wired travel.",
+         "The IPC has no current tank clearance and equipment-off report. Check the tank and equipment signals.",
          "Fresh stopped feedback, equipment off and a qualified travel pose are required.",
          "Live travel requires a manual station call and qualified local interlocks.",
          "Manual travel requires qualified robot pose, battery reserve, and clear tank and equipment-off feedback.",
          "isolated_track",),
     ),
     'module_isolated_track': (
-        "The isolated track blocks module and raw motion.",
-        "Ask the operator to review the supervised station-call procedure.",
+        "The test track permits manual station calls only.",
+        "Open AGV. Select Stations & move. Check the path and the arm.",
         ("Module and raw motion are disabled on the isolated track.",),
     ),
     'robot_pose': (
         None,
-        "Have the supervisor verify the folded arm and travel-pose setup before moving.",
+        "Check the folded arm. Open Config. Select Travel pose.",
         ("Live robot observation is unavailable. Check the robot before AGV movement.",
          "Lost confirmation that the robot is still at the travel pose.",
          "Robot interlock has no qualified pose.",
@@ -268,9 +271,10 @@ COPY = {
         ("Wait for the AGV Stop to finish.",),
     ),
     'calibration_stage_access': (
-        "The console cannot access Calibration stages.",
-        "Check the browser enrollment. Check the stage client.",
-        ("Check enrollment and the stage client.",),
+        "The Dev console cannot open Calibration.",
+        "Select Sign in. Check the IPC connection.",
+        ("Check enrollment and the stage client.",
+         "Check access to the IPC. Select Sign in if access has ended.",),
     ),
     'calibration_stage_command': (
         "The Calibration stage command is missing or invalid.",
@@ -279,7 +283,7 @@ COPY = {
     ),
     'ipc_panel': (
         None,
-        "Check the IPC panel.",
+        "Check the IPC screen.",
         ("Select a panel control.",
          "The AGV status changed. Hold again.",
          "The IPC control is unavailable.",
@@ -287,13 +291,14 @@ COPY = {
          "Use the IPC panel.",),
     ),
     'stop_pending': (
-        "Stop has no confirmed safe halt.",
-        "Verify the AGV is stopped. Use its physical e-stop if needed, then check the Stop status.",
+        "Stop is unconfirmed.",
+        "Check that the AGV has stopped. Use its physical e-stop if necessary. Check the Stop record.",
         ("AGV Stop or Pause is awaiting delivery. Check the AGV before trying again.",
          "AGV Stop or Pause is awaiting delivery. Wait before disconnecting.",
          "Finish the pending Stop before arming.",
          "Stop delivery is unconfirmed.",
          "The IPC answered. Waiting for the matching Stop receipt.",
+         "Check the IPC screen. Use Unblock if available. Complete the open checks before you request control.",
          "Stop is unconfirmed. Verify a safe halt before arming or submitting.",
          "Stop remains unconfirmed.",
          "Verify the pending Stop before enabling the low-battery override.",
@@ -354,8 +359,8 @@ COPY = {
          "Stop cancels this robot job.",),
     ),
     'robot_stop_unconfirmed': (
-        "The IPC cannot confirm the robot Stop.",
-        "Check that the robot is stopped. Use the staffed Stop procedure.",
+        "The IPC cannot confirm that the arm stopped.",
+        "Check the arm. Use the physical e-stop if necessary. Check the Stop record.",
         ("The robot halt is unconfirmed.",
          "The robot Stop needs separate confirmation.",
          "Confirm that the robot is stopped with a separate robot observation.",
@@ -363,7 +368,7 @@ COPY = {
     ),
     'operator_check': (
         None,
-        "Check the AGV and its location, then complete Operator check on the page that owns the job.",
+        "Check the AGV and its station. Complete Operator check on the page with control.",
         ("Complete the operator check before arming.",
          "Complete the operator check before submitting.",
          "Complete the operator check for the retained station visit.",
@@ -381,7 +386,7 @@ COPY = {
     ),
     'operator_check_review': (
         None,
-        "Open the current Operator check and review the location, job and basket before confirming.",
+        "Open Operator check. Check the station, the job and the item.",
         ("Choose the step to resume.",
          "Confirm the physical basket and location, and supply the operator.",
          "Review the basket and job named in this operator check.",
@@ -395,7 +400,7 @@ COPY = {
     ),
     'hold_unverified': (
         None,
-        "Check the physical AGV and basket, then follow Operator check before making any new call.",
+        "Check the AGV and the item. Complete Operator check before the next station call.",
         ("AGV moved after arrival. Check the AGV before a new run.",
          "AGV moved during robot work or was already moving. Check the AGV before a new run.",
          "The AGV hold changed during the visit. Check the AGV.",
@@ -424,8 +429,8 @@ COPY = {
          "The stopped station is not freshly verified.",),
     ),
     'station_visit_pending': (
-        "The previous station visit is still retained.",
-        "Wait for the IPC result. Complete the Operator check if the console requests it.",
+        "The previous station visit is open.",
+        "Wait for the IPC result. Complete Operator check if the page shows it.",
         ("Resolve the retained station visit before changing the job owner.",
          "Review the retained station visit before starting another.",
          "Review the previous station visit.",
@@ -433,8 +438,8 @@ COPY = {
          "Invalid IPC panel station visit.",),
     ),
     'bluetooth_active': (
-        "Bluetooth maintenance is open, so RS485 Connect and Arm are blocked.",
-        "Disconnect on the Bluetooth page, then return to AGV controls.",
+        "Bluetooth blocks the wired link and Arm.",
+        "Open Bluetooth. Press Disconnect.",
         ("Disconnect the Bluetooth maintenance session before connecting or arming RS485.",
          "bluetooth_active",),
     ),
@@ -444,26 +449,26 @@ COPY = {
         ("A Bluetooth maintenance session is already open.",),
     ),
     'bluetooth_disconnect_pending': (
-        "Katana could not confirm Bluetooth disconnected. RS485 controls stay blocked.",
-        "Return to the Bluetooth page and check the session. If it stays blocked, check the log.",
+        "The Dev console cannot confirm that Bluetooth is off. The wired link stays locked.",
+        "Open Bluetooth. Check the link. If necessary, press Disconnect.",
         ("Bluetooth disconnect is unconfirmed. The RS485 controls remain blocked.",),
     ),
     'bluetooth_wired_active': (
         "The wired link is connected or armed.",
-        "Disarm and disconnect on the AGV page before changing Bluetooth settings.",
+        "Disarm the AGV. Select Connection. Press Disconnect if available.",
         ("Disconnect and disarm the RS485 link before changing Bluetooth settings.",
          "Disconnect and disarm the executor before changing Bluetooth settings.",),
     ),
     'bluetooth_wired_managed': (
         None,
-        "Use Speed & settings for wired speed changes.",
+        "Open Speed & settings to change the speed.",
         ("Bluetooth writes require technician isolation of the wired link.",
          "Settings writes are available through Wired only on this installation.",
          "Linked Bluetooth speed maintenance is available only in dev mode.",),
     ),
     'bluetooth_executor_busy': (
-        "An executor job, Stop, or Operator check is still open.",
-        "Resolve it on the AGV page or Calibration before changing Bluetooth settings.",
+        "A job, Stop or Operator check is open.",
+        "Open AGV or Calibration. Check the job and the Stop record.",
         ("Resolve the current executor job or operator check before changing Bluetooth settings.",
          "Complete the retained Operator check before Bluetooth speed maintenance.",
          "Wait for the active recipe or Operator check before Bluetooth speed maintenance.",
@@ -479,7 +484,7 @@ COPY = {
     ),
     'bluetooth_speed_conditions': (
         None,
-        "Verify the disarmed AGV and its fresh wired status. Check the links and the settings if they disagree.",
+        "Check that the AGV is disarmed. Check the latest wired report. Compare the speed on both links.",
         ("The AGV must be disarmed before Bluetooth speed maintenance.",
          "Bluetooth speed maintenance requires fresh wired feedback.",
          "Bluetooth speed maintenance requires stopped, zero-speed feedback without faults or obstacles.",
@@ -497,7 +502,7 @@ COPY = {
     ),
     'bluetooth_window_cancelled': (
         None,
-        "Wait for any pending Stop to settle, then read settings and review the current speed.",
+        "Wait for Stop to finish. Press Read settings. Check the speed.",
         ("Stop or a link change cancelled the unsent Bluetooth write.",
          "The Bluetooth maintenance window expired.",
          "The Bluetooth maintenance window expired or Stop cancelled it.",
@@ -505,7 +510,7 @@ COPY = {
     ),
     'bluetooth_recovery_pending': (
         None,
-        "Wait for the maintenance window to expire and the Verify Bluetooth speed control to appear.",
+        "Wait for Verify Bluetooth speed. Check both speed readings.",
         ("No Bluetooth speed read-back is ready for recovery.",
          "Review the current Bluetooth speed recovery request.",),
     ),
@@ -529,13 +534,13 @@ COPY = {
         ("More than one AGV matches the site profile. Set its address.",),
     ),
     'bluetooth_not_found': (
-        "Katana did not find the AGV over Bluetooth.",
-        "Check that the AGV is powered on and in Bluetooth range, then try Connect again.",
+        "The laptop cannot find the AGV.",
+        "Check the AGV power and Bluetooth range. Press Connect.",
         ("AGV not found.",),
     ),
     'bluetooth_off': (
-        "Bluetooth is off or unavailable on Katana.",
-        "Check Katana's Bluetooth adapter, then try Connect again.",
+        "Bluetooth is off or unavailable on the laptop.",
+        "Check the Bluetooth adapter. Press Connect.",
         ("Bluetooth is off or unavailable on Katana.",),
     ),
     'bluetooth_unavailable': (
@@ -557,7 +562,7 @@ COPY = {
     ),
     'bluetooth_transfer': (
         None,
-        "Check the AGV's Bluetooth connection, then press Read settings.",
+        "Check the AGV Bluetooth link. Press Read settings.",
         ("Bluetooth transmission failed. Check the AGV connection.",
          "Reading the route took too long. Check the link and read again.",),
     ),
@@ -590,7 +595,7 @@ COPY = {
     ),
     'bluetooth_write_unconfirmed': (
         None,
-        "Read settings to see the current value before trying again.",
+        "Press Read settings. Check the value before you try again.",
         ("Write not confirmed by read-back. Read settings again before retrying.",
          "Write not confirmed by read-back. Review the current setting.",),
     ),
@@ -606,7 +611,7 @@ COPY = {
     ),
     'route_count': (
         None,
-        "Read settings and check the counts before making any route change.",
+        "Press Read settings. Check both counts.",
         (),
     ),
     'route_profile': (
@@ -620,8 +625,8 @@ COPY = {
         ("Route clear is unconfirmed. Read the counts again before taking any further action.",),
     ),
     'wrong_transport': (
-        "The requested transport or operation is unavailable on this installation.",
-        "Choose the Wired transport for the IPC executor, or check the available controls.",
+        "This link or action is unavailable.",
+        "Open Connection. Check the available links.",
         ("AGV link is status-only.",
          "Connect the serial AGV on the AGV page before running a robot recipe.",
          "Only executor job controls are available on this installation.",
@@ -633,7 +638,7 @@ COPY = {
     ),
     'not_connected': (
         "The AGV connection is closed.",
-        "Choose Wired and press Connect before using this control.",
+        "Select Connection. Select Wired. Press Connect.",
         ("Connect an AGV transport first.",
          "Connect the AGV on the AGV page before starting the recipe.",),
     ),
@@ -650,8 +655,8 @@ COPY = {
          "The IPC could not open the wired AGV link. Check the IPC port and AGV power.",),
     ),
     'wired_feedback_lost': (
-        "The IPC lost fresh wired AGV feedback. The AGV may still be moving.",
-        "Use the physical e-stop if needed. Wait for fresh feedback and complete any Operator check.",
+        "The IPC has no current report from the AGV cable.",
+        "The AGV can still move. Use the physical e-stop if necessary. Wait for a new report. Complete any Operator check.",
         ("Wired AGV feedback was lost.", "No wired AGV status reply.",),
     ),
     'connection_changed': (
@@ -682,8 +687,8 @@ COPY = {
          "Wired travel feedback was lost. Check the AGV before a new run.",),
     ),
     'invalid_agv_reply': (
-        "Katana received an incomplete or invalid AGV reply.",
-        "Check the radio link and press Query status again.",
+        "The AGV reply is incomplete or incorrect.",
+        "Check the radio link. Press Query status.",
         ("Incomplete AGV status.",
          "Invalid frame checksum (SUM does not match).",
          "Invalid frame header (expected A5 5A).",
@@ -716,6 +721,7 @@ COPY = {
         "Review the active operation and wait for it to finish. Use Stop if needed.",
         ("A job is active. Use Stop first.",
          "A job is active. Wait for it to finish before claiming ownership.",
+         "A job is active. Wait for it to finish before you request control.",
          "A job is active. Wait for it to finish or use Stop before releasing.",
          "A line test owns the service. Wait for confirmed restore.",
          "A robot job is running. Wait for it to finish before sending movement.",
@@ -729,7 +735,7 @@ COPY = {
     ),
     'owner_changed': (
         None,
-        "Refresh the AGV page and review the current owner before trying again.",
+        "Open AGV. Check Control and Arm before you try again.",
         ("Claim an owner before arming.",
          "No current module lease matches this request. Claim ownership first.",
          "Only the current owner can release ownership.",
@@ -738,11 +744,12 @@ COPY = {
          "The module owner changed. Review the AGV page before arming.",
          "The module owner or lease changed. Review the AGV page before arming.",
          "The module owner or lease changed. Confirm and Arm again.",
-         "The owner or Stop changed. Review the AGV page before selecting an owner.",),
+         "The owner or Stop changed. Review the AGV page before selecting an owner.",
+         "A transfer already owns the lease. Check the transfer result.",),
     ),
     'owner_selection': (
-        None,
-        "Choose an available owner in Job ownership on the AGV page.",
+        "This action needs control.",
+        "Open AGV. Press Select AGV page or Select robot control.",
         ("Choose agv-page or calibration as the built-in owner.",
          "Choose the AGV page or Calibration module as job owner.",
          "Select the AGV page or robot control.",
@@ -756,7 +763,7 @@ COPY = {
     ),
     'stop_changed': (
         "Stop, Pause, Disarm or lease expiry cancelled the previous review.",
-        "Refresh the AGV page and verify Stop and the current owner before trying again.",
+        "Open AGV. Check Stop and Control and Arm.",
         ("The hold or lease changed. Check status.",
          "AGV Stop or Pause cancelled the recipe. Check the line and start a new reviewed run.",
          "Review the Stop generation before arming or submitting.",
@@ -771,7 +778,7 @@ COPY = {
     ),
     'lease_unavailable': (
         None,
-        "Refresh the AGV page. If the executor stays unavailable, check the log.",
+        "Reload the AGV page. If the IPC does not reply, check Machine details & log.",
         ("The controller lease or staffed Stop approval expired.",
          "The controller lease expired or was fenced.",
          "The controller lease expired before enabling the override.",
@@ -786,25 +793,25 @@ COPY = {
          "Waiting for executor capabilities.",),
     ),
     'operator_stop_busy': (
-        "The primary IPC Stop route is busy.",
-        "Verify the halt. Use the AGV e-stop if immediate intervention is needed.",
+        "The main Stop connection is busy.",
+        "Check that motion stopped. Use the physical e-stop if necessary.",
         ("Operator Stop workers are busy.",),
     ),
     'raw_link_unavailable': (
         None,
-        "Verify the connected wired AGV is idle, then refresh its status.",
+        "Check the AGV cable. Check that the AGV is idle. Press Query status.",
         ("Raw commands need an idle, connected wired link.",
          "The wired link changed during raw access.",),
     ),
     'raw_settings_changed': (
         None,
-        "Disarm, verify the AGV is stopped, and read the setting again before retrying.",
+        "Disarm. Check that the AGV stopped. Read the setting again.",
         ("Raw settings require fresh, disarmed and stopped feedback.",
          "The stopped vehicle or speed changed before write.",),
     ),
     'executor_changed': (
-        "The executor restarted or its control session changed.",
-        "Wait for the AGV status to refresh and review it before trying again.",
+        "The IPC restarted or control changed.",
+        "Wait for a new AGV report. Check Control and Arm.",
         ("Incompatible protocol, boot identity or controller session.",
          "The controller session changed. Review its status before arming or submitting.",
          "The executor boot changed while establishing the lease.",
@@ -815,8 +822,8 @@ COPY = {
          "The executor boot was retired while sampling status.",),
     ),
     'review_changed': (
-        "The controls or request changed since the last review.",
-        "Refresh the AGV page and review the current status before trying again.",
+        "The controls or the request changed.",
+        "Check the current AGV report. Review the request again.",
         ("AGV approval expired. Review the link and approve the recipe again.",
          "Request ID was already used for a different request.",
          "Request ID was cancelled before acceptance.",
@@ -832,15 +839,20 @@ COPY = {
          "Wait for the device disarm to complete.",),
     ),
     'operator_enrollment': (
-        "This browser has no active operator enrollment.",
-        "Enroll the browser with the saved operator key, then reload the page.",
+        "This browser has no access to the controls.",
+        "Select Sign in. Enter the operator key. Press Sign in.",
         ("Calibration may use only its own key.",
          "Enroll this browser with the saved operator key to make changes.",
+         "Select Sign in to make changes.",
          "Enroll this browser before using the low-battery override.",
          "Enroll this browser again before confirming Arm for a module.",
+         "Select Sign in to use Arm again.",
          "Enroll this browser before confirming Stop.",
+         "Select Sign in to confirm Stop.",
          "Enroll this browser before confirming an IPC safety action.",
+         "Select Sign in before you confirm this action.",
          "Enroll this browser before confirming Bluetooth speed maintenance.",
+         "Select Sign in before you change the speed with Bluetooth.",
          "Request is not authorized.",
          "The request owner does not match the authenticated key.",
          "This operation requires the operator app key.",),
@@ -860,8 +872,8 @@ COPY = {
          "The IPC snapshot is invalid.",),
     ),
     'journal_fault': (
-        "A saved action, job or wire log is missing, unreadable, or could not be written.",
-        "Keep the AGV stopped and check the saved records.",
+        "A job or action record is missing, or the IPC cannot read or save it.",
+        "Keep the AGV stationary. Check the saved records.",
         ("AGV wire logging failed. Check the saved records.",
          "Invalid IPC panel history record.",
          "Invalid executor safety state.",
@@ -897,8 +909,8 @@ COPY = {
          "Wait for agv-wire.jsonl to finish writing before confirming.",),
     ),
     'executor_evidence': (
-        "The IPC returned invalid or conflicting status or job evidence.",
-        "Keep the AGV stopped and check the executor evidence.",
+        "The IPC sent incomplete or conflicting reports.",
+        "Keep the AGV stationary. Check the IPC records.",
         ("Contradictory PLC completion or measured dwell evidence.",
          "Executor Stop identity does not match the request.",
          "Executor job identity does not match the request.",
@@ -946,7 +958,7 @@ COPY = {
     ),
     'ipc_service_error': (
         "The IPC could not complete or confirm the request.",
-        "Check the AGV and page status before trying again. If the error persists, check the log.",
+        "Check the AGV and the page. If the problem continues, open Machine details & log.",
         ("IPC device or storage unavailable.",
          "IPC executor refused the request.",
          "Interrupted IPC executor response.",),
@@ -1008,8 +1020,8 @@ COPY = {
          "The service is closing.",),
     ),
     'service_configuration': (
-        "The IPC service configuration is incomplete.",
-        "Check the executor setup.",
+        "The IPC setup is incomplete.",
+        "Check the IPC settings.",
         ("Automatic calibration is disabled on this service.",
          "Choose a different display source port.",
          "Choose a fixed executor port.",
@@ -1023,7 +1035,7 @@ COPY = {
     ),
     'basket_evidence': (
         None,
-        "Check the retained job and physically verify the basket before completing Operator check.",
+        "Check the saved job and the item. Complete Operator check.",
         ("A dip needs a reviewed basket, ordered steps and a verified receiving hold.",
          "A dip step contains an invalid limit.",
          "A dip step has invalid identifiers, limits or timing.",
@@ -1052,17 +1064,17 @@ COPY = {
     ),
     'speed_limit': (
         None,
-        "Check Set speed on the AGV page and verify the reading before travel.",
+        "Open Speed & settings. Check the speed range. Press Read speed.",
         (),
     ),
     'station_mismatch': (
         None,
-        "Physically check the AGV and confirm its station before making another call.",
+        "Check where the AGV stopped. Check the station number before the next call.",
         (),
     ),
     'wired_settings_unavailable': (
         None,
-        "Check the IPC gateway.",
+        "Check the IPC link in Connection.",
         ("The IPC job gateway is unavailable for this action.",
          "This action requires the IPC job gateway.",
          "Setting speed requires a reviewed IPC job gateway action.",
@@ -1073,17 +1085,19 @@ COPY = {
         "Review the action in the enrolled Dev console.",
         ("Confirm the speed change again at the e-stop.",
          "Enroll this browser before confirming this action.",
+         "Select Sign in before you approve this action.",
          "Enter your operator name and confirm at the e-stop.",
          "A current enrolled browser approval is required for setting wired speed.",
          "A current enrolled browser approval is required for taking back control.",
          "A current enrolled browser approval is required for linked Bluetooth speed maintenance.",
          "A current enrolled browser approval is required for Bluetooth speed recovery.",
          "Review the current IPC link and enroll before Bluetooth speed maintenance.",
+         "Check the IPC connection. Select Sign in before you set the speed.",
          "The browser approval expired. Confirm again.",),
     ),
     'wired_action_changed': (
         None,
-        "Check current ownership, Stop and feedback before confirming again.",
+        "Check Control and Arm. Check Stop and the current AGV report.",
         ("Review the current AGV connection before confirming this action.",
          "The AGV connection changed. Review the wired status again.",
          "The AGV connection changed before the reply.",
@@ -1101,7 +1115,8 @@ COPY = {
          "Wait for the active job or recipe to finish before using wired speed.",
          "Release the raw settings session and complete Operator check first.",
          "Press Stop first, then take back control.",
-         "The operator took back control. Claim again when ready.",),
+         "The operator took back control. Claim again when ready.",
+         "The operator took back control. Check the job result before you request control again.",),
     ),
     'wired_speed_feedback': (
         None,
@@ -1113,7 +1128,7 @@ COPY = {
     ),
     'wired_speed_readback': (
         None,
-        "Read speed and check the returned setpoint before trying again.",
+        "Press Read speed. Check the speed before you try again.",
         ("Invalid wired speed read-back.", "Speed response outside its read window.",),
     ),
     'wired_speed_request': (None, "", ("Choose Read speed or Set speed.",)),
@@ -1123,7 +1138,7 @@ EXACT_CODES = {reason: code for code, (_, _, reasons) in COPY.items() for reason
 # Keep the other replies in these groups, including instructions to check the AGV hold.
 LEASE_MESSAGES = {
     "No current module lease matches this request. Claim ownership first.":
-        "The module has no lease for this request. Claim ownership first.",
+        "This request has no lease.",
     "The module owner or lease changed. Review the AGV page before arming.":
         "The module owner or lease changed. Review the AGV page before you select Arm.",
     "The controller lease expired or was fenced.": "The lease expired or the IPC blocked control.",
@@ -1146,7 +1161,9 @@ VALUE_CODES = {
     "route_profile": re.compile(r"Route clear is unavailable for controller profile 18 = .*"),
     "route_clear_unconfirmed": re.compile(r"Route clear is unconfirmed\. Read-back was outbound \d+, return \d+\..*"),
     "radio_setup": re.compile(r"\w+ is required\. Enter it in Link settings or configure agv\.\w+\.|\w+ must contain \d+ hex byte\(s\)\."),
-    "owner_changed": re.compile(r"[\w-]+ owns the executor\. (?:Ask that client to release control or use Stop|Wait for it to release ownership)\."),
+    "owner_changed": re.compile(
+        r"[\w-]+ owns the executor\. (?:Ask that client to release control or use Stop|Wait for it to release ownership)\."
+        r"|[\w -]+ has control\. Wait for (?:it to release control|the job to end\. Switch Arm off there\. Release control)\."),
     "invalid_request": re.compile(r"\w+(?: \w+)* must be an integer in \d+–\d+\."),
     "journal_fault": re.compile(r"(?:.*(?:executor-stop|executor-manual|agv-wire|executor-operator-actions)[^ ]*:\s|(?:executor-stop|executor-manual)[\w.-]* is (?:missing|unreadable|inconsistent)|(?:executor-stop|executor-manual)[\w.-]* conflicts with its intent).*|.*: (?:could not save the operator action\..*|retry the uncommitted wire frame first\.|wire journal was (?:removed|replaced)\.)"),
     "speed_limit": re.compile(r"AGV set speed is unavailable or above the recipe cap of \d+(?:\.\d+)? m/h\. Check Set speed on the AGV page\."),
@@ -1162,7 +1179,11 @@ def describe(error, state=None):
     if code is None:
         code = next((name for name, pattern in VALUE_CODES.items() if pattern.fullmatch(error)), None)
     if code is None:
-        return dict(code=error, message=f'Reason reported: {error.rstrip(".")}.', hint='Check the log.')
+        # A sentence already gives the cause and the action.
+        if re.search(r'\s.*\.$', error, re.S):
+            return dict(code=error, message=error, hint='')
+        message = f'Unknown cause: {error}.' if re.fullmatch(r'\w+_\w+', error) else error
+        return dict(code=error, message=message, hint='Select Machine details & log. Check the last report.')
     state = state or {}
     report = state.get('status') or {}
     health = state.get('executor_health') or {}

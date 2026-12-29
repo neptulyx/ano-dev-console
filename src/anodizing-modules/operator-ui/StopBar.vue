@@ -6,6 +6,7 @@ import Message from 'openvue/message';
 import Tag from 'openvue/tag';
 import vTooltip from 'openvue/tooltip';
 import { radioOverrides } from '../app/anodizing_web/web/agv-record.mjs';
+import { releaseTarget } from './agvFeedback';
 import { commandNumber } from './commandNumber';
 import Toast from 'openvue/toast';
 import { useToast } from 'openvue/usetoast';
@@ -56,7 +57,7 @@ const canShowOverride = computed(() => props.agvPage && props.agv.state.executor
 const overrideReason = computed(() => {
   if (props.agv.operatorKeyReason) return props.agv.operatorKeyReason;
   if (props.agv.busy) return 'Wait for the current request.';
-  if (props.agv.state.job_gateway && props.agv.state.owner !== 'agv-page') return 'Claim the AGV page before enabling the override.';
+  if (props.agv.state.job_gateway && props.agv.state.owner !== 'agv-page') return 'Press Select AGV page first.';
   return battery.value < 5 ? 'Travel requires at least 5% battery.' : '';
 });
 
@@ -101,16 +102,20 @@ const toast = useToast();
 const stopWhy = computed(() => props.agv.commandReason('stop'));
 const pauseWhy = computed(() => props.agv.commandReason('pause'));
 const stopHelp = computed(() => props.agv.state.executor_link
-  ? 'Esc requests Stop for the AGV and the robot. Use the physical e-stops in an emergency.' : [
+  ? 'Esc requests Stop for the AGV and the arm. Use the physical e-stops in an emergency.' : [
   'The AGV’s physical e-stop is the emergency stop.',
   'Esc sends AGV Stop.',
   stopWhy.value,
 ].filter(Boolean).join(' '));
-const pauseHelp = computed(() => pauseWhy.value || 'Pause applies in station-call mode.');
+const pauseHelp = computed(() => props.agv.operatorKeyReason || (props.agv.state.executor_link
+  ? 'For Pause, open AGV. Select Stations & move.'
+  : pauseWhy.value || 'Pause applies in station-call mode.'));
 const tooltip = text => ({ value: text, class: 'control-help-tooltip' });
 const linkLabel = computed(() => props.linkLost && !props.agv.managedLink ? 'Link lost' : props.agv.connectionLabel);
 const linkSeverity = computed(() => {
   if (props.linkLost || props.agv.connectionState === 'Link lost') return 'danger';
+  if (linkLabel.value === 'AGV link: Lost') return 'danger';
+  if (linkLabel.value === 'AGV link: Late' || linkLabel.value === 'AGV link: waiting for feedback') return 'warn';
   if (props.agv.stale && !props.agv.displayReport) return 'warn';
   return props.agv.state.connected ? 'success' : 'secondary';
 });
@@ -145,6 +150,7 @@ const stoppedAndClear = computed(() => {
     !state.quality_alarm && !Object.keys(state.evidence_faults || {}).length && freshReport?.stopped === true &&
     freshReport.actual_speed_m_h === 0 && freshReport.fault_code === 0 && freshReport.obstacle_stop === false;
 });
+const release = computed(() => props.agv.state.executor_link && !props.agv.operatorReadOnly && releaseTarget(props.agv));
 const stopped = computed(() => stoppedAndClear.value && props.agv.state.executor_stop?.confirmed === true);
 const positionLostReason = computed(() => {
   const trigger = props.agv.state.executor_stop?.trigger;
@@ -168,7 +174,7 @@ const disconnectReason = computed(() => {
   const { agv } = props;
   return agv.operatorKeyReason || agv.blockText('programme_motion_block') ||
     (agv.state.recipe_active ? 'Stop the active recipe before disconnecting.' :
-      agv.state.halt_pending || agv.state.stop_unconfirmed ? 'Verify the pending halt before disconnecting.' :
+      agv.state.halt_pending || agv.state.stop_unconfirmed ? 'Check Stop before you disconnect.' :
         agv.busy ? 'Wait for the current request.' : '');
 });
 function connect() {
@@ -185,7 +191,9 @@ function connect() {
 }
 
 const priorLinkResult = computed(() => props.agv.feedback(props.agv.state.connected ? 'connect' : 'disconnect'));
-const feedback = computed(() => props.agv.currentFeedback);
+// The wide Control and Arm card already shows this result beside the switch.
+const feedback = computed(() => !narrow.value && props.agv.currentFeedbackId === 'armed'
+  ? null : props.agv.currentFeedback);
 const final = computed(() => ['done', 'failed'].includes(feedback.value?.tone));
 const feedbackSeverity = { done: 'success', failed: 'error', waiting: 'warn' };
 
@@ -200,7 +208,7 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
     <div class="stop-strip">
       <div class="stop-help" v-tooltip.bottom.focus="tooltip(stopHelp)" :tabindex="stopWhy ? 0 : undefined"
         :aria-describedby="stopWhy ? 'agv-stop-help' : undefined">
-        <OperatorButton data-ui="agv.stop" id="stop" :label="agv.state.executor_link ? 'AGV and robot Stop (software)' : 'AGV Stop (software)'" urgent stop shortcut
+        <OperatorButton data-ui="agv.stop" id="stop" :label="agv.state.executor_link ? 'AGV and arm Stop (software)' : 'AGV Stop (software)'" urgent stop shortcut
           :why="stopWhy" why-id="agv-stop-help" :outcome="agv.feedback('stop')" @press="agv.send('stop')"
           :tooltip="tooltip(stopHelp)" />
         <span id="agv-stop-help" class="toolbar-description">{{ stopHelp }}</span>
@@ -212,6 +220,7 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
         @click="drawerOpen = !drawerOpen" />
     </div>
     <Unblock v-if="agv.state.executor_link && !agv.operatorReadOnly" :agv="agv" />
+    <p v-if="agv.state.transfer_progress && typeof devMode === 'boolean'" role="status" class="px-1 font-bold">{{ agv.state.transfer_progress }}</p>
     <slot name="station" />
     <div class="status-row px-1">
     <span id="dev-mode" role="status">Dev mode {{ typeof devMode !== "boolean" ? "unknown" : devMode ? "ON" : "OFF" }}{{ devMode && agv.state.beep_muted ? " · Beep muted" : "" }}</span>
@@ -222,19 +231,22 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
         :aria-expanded="statusOpen" aria-controls="agv-status-details" @click="statusOpen = !statusOpen" />
     </div>
     <div v-show="statusOpen" id="agv-status-details" class="status-details px-1 text-sm text-muted-color">
+      <AgvIndicators v-if="!narrow && agvPage && agv.state.executor_link" :agv="agv" />
       <p v-if="agv.state.executor_link" :title="agv.state.last_auto_confirm && `Last automatic confirmation · ${agv.state.last_auto_confirm.generation} · ${agv.state.last_auto_confirm.cause}`">Stop auto-confirm · {{ agv.serviceError || !agv.state.executor_reachable ||
         typeof agv.state.stop_auto_confirm !== 'boolean' ? 'Unknown' : agv.state.stop_auto_confirm ? 'ON' : 'OFF' }}</p>
       <p v-if="!stopUnconfirmed && agv.state.executor_stop?.stop_proof === 'staffed' &&
         agv.state.executor_stop.confirmed === true">{{ agv.state.executor_stop.operator === 'IPC automatic' ? 'The IPC confirmed the last Stop automatically.' : 'Staff confirmed the last Stop.' }}</p>
       <p v-if="!stopUnconfirmed && agv.state.executor_stop?.stop_proof === 'feedback' &&
         agv.state.executor_stop.confirmed === true">
-        Feedback confirmed Stop.
+        The device reports confirm Stop.
       </p>
+      <p v-if="agv.state.executor_reachable && agv.state.dev_mode === true && agv.state.ipc_status_age_s + agv.sampleElapsed < 3">PLC · {{ agv.state.plc_reading }} · Dev mode ignores this signal.</p>
       <p v-if="agv.state.executor_stop_history?.confirmed">Previous Stop {{ agv.state.executor_stop_history.record_state === 'reviewed' ? 'reviewed, not confirmed' : 'confirmed' }} · generation {{ agv.state.executor_stop_history.generation }}</p>
+      <p v-if="agv.state.executor_job">Current job {{ agv.state.executor_job.job_id }} · {{ agv.state.executor_job.state }}</p>
       <!-- The loop card on the Pick/place page shows the owner. -->
       <AgvOwnership v-if="!narrow && !showOwnership && !(route === '#/pick-place' && agv.state.loop_available)" :agv="agv" />
     </div>
-    <div class="controls-scroll grid min-h-0 gap-[.45rem] overflow-y-auto px-1 py-[.2rem]">
+    <div class="control-area grid min-h-0 gap-[.4rem] px-1">
       <component :is="narrow ? Drawer : 'div'" v-bind="controlContainer" @update:visible="drawerOpen = $event" @after-hide="focusControlsButton">
         <div class="controls-stack grid min-w-0 gap-[.45rem]" :class="{ 'px-3': narrow }">
           <div v-if="!agv.state.executor_link" class="stop-help pause-help" v-tooltip.bottom.focus="tooltip(pauseHelp)" :tabindex="pauseWhy ? 0 : undefined"
@@ -243,7 +255,7 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
               :why="pauseWhy" why-id="agv-pause-why" :outcome="agv.feedback('pause')" @press="agv.send('pause')"
               :tooltip="tooltip(pauseHelp)" />
           </div>
-          <AgvIndicators v-if="agvPage && agv.state.executor_link" :agv="agv" />
+          <AgvIndicators v-if="narrow && agvPage && agv.state.executor_link" :agv="agv" />
           <template v-if="agv.unmanagedLink">
           <OperatorButton v-if="!agv.state.connected || reconnectingStop" data-ui="agv.link.connect" id="connect" label="Connect" primary fluid
             :urgent="reconnectingStop" :why="connectReason" :why-id="connectReasonId"
@@ -278,6 +290,9 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
           :agv-page="agvPage" :arm-reason-id="sharedLinkReason(agv.armReason)" />
       </component>
       <slot name="notice" />
+      <p v-if="agv.state.executor_health?.operator_key_notice" id="operator-key-notice" role="status">
+        {{ agv.state.executor_health.operator_key_notice }}
+      </p>
       <div id="agv-alarms" aria-live="assertive" aria-atomic="true">
         <p v-if="agvPage && stopTrigger" class="font-bold" :title="agv.state.executor_stop.trigger.utc">
           Stop · {{ stopTrigger }}
@@ -285,8 +300,8 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
         <Message v-if="stopUnconfirmed" severity="error">
           <template v-if="unblockStop">Stop unconfirmed. Look at the AGV and the arm. If they stand still, press Unblock. If not, use the physical e-stops.</template>
           <template v-else>
-            {{ reconnectingStop ? 'Reconnect to confirm the Stop' : 'Stop unconfirmed. Verify a safe halt.' }}
-            {{ agv.state.executor_link ? 'Use the physical e-stops if necessary.' : 'Use the AGV e-stop if needed.' }}
+            {{ reconnectingStop ? 'Press Connect to check Stop.' : 'Stop unconfirmed. Check that motion stopped.' }}
+            {{ agv.state.executor_link ? 'Use the physical e-stops if necessary.' : 'Use the AGV e-stop if necessary.' }}
             <template v-if="agvPage && agv.state.staff_stop_available"> Confirm the observed Stop in Operator check.</template>
           </template>
         </Message>
@@ -295,8 +310,9 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
         </Message>
         <Message v-if="recoveryText" severity="error">{{ recoveryText }}</Message>
         <p v-if="manualMove">{{ manualMove }}</p>
-        <Message v-if="stopped" severity="info">Stop cleared. Arm to continue.</Message>
-        <Message v-if="stopped && paused" severity="warn">{{ pausedCallHint(agv.freshReport) }}</Message>
+        <Message v-if="stopped && !release && !(paused && !agv.freshReport.station_arrival)" severity="info">Stop cleared. Arm to continue.</Message>
+        <Message v-if="release" id="pause-path" severity="warn">Check the path to station {{ release }}. Press Release Pause.</Message>
+        <Message v-else-if="stopped && paused" severity="warn">{{ pausedCallHint(agv.freshReport) }}</Message>
         <Message v-else-if="paused" severity="warn">
           Pause active. Verify that the AGV has stopped.
         </Message>
@@ -306,7 +322,7 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
           <StateIcon :tone="tone" />{{ text }}
         </Message>
         <Message v-if="agv.state.position_lost" id="agv-position-lost" severity="error">
-          <strong>{{ positionLostReason }}.</strong> Follow the homing steps on the IPC status screen.
+          <strong>{{ positionLostReason }}.</strong> Follow the steps for station 1 on the IPC screen.
         </Message>
       </div>
       <AgvOwnership v-if="!narrow && showOwnership" :key="route" :agv="agv" :full="showOwnership"
@@ -316,7 +332,7 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
     <span id="agv-pause-why" class="toolbar-description">{{ pauseHelp }}</span>
     <div v-if="agv.operatorReadOnly">
       <small data-ui="operator.readonly" class="pause-notice">
-        Read-only · <a data-ui="operator.enroll" :href="'/operator-key' + (agvPage ? '' : route || '')" aria-describedby="agv-pause-why">Enroll this browser</a>
+        Read-only · <a data-ui="operator.enroll" :href="'/operator-key' + (agvPage ? '' : route || '')" aria-describedby="agv-pause-why">Sign in</a>
       </small>
     </div>
     <Message v-show="feedback?.text" variant="simple" :severity="feedbackSeverity[feedback?.tone] ?? 'info'"

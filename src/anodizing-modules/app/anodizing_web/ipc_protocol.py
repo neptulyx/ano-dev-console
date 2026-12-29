@@ -44,6 +44,7 @@ STOP_TRIGGER_CODES = {
 
 
 MODULE_ATTESTATION_S = 30 * 60
+LIST_ARM_S = 4 * 60 * 60
 
 
 STATION_CONFIRMATION = ('Give a fresh confirmation for this station call. '

@@ -14,11 +14,11 @@ const sec = n => `${Math.max(0, Math.round(n))} s`;
 const valid = n => Number.isFinite(n) && n >= 0;
 const fraction = (n, max) => Math.min(1, Math.max(0, n / max));
 
-export function controllerName(owner) {
-  if (!owner) return 'None';
-  if (['agv-page', 'dev-console', 'dev-console-robot', 'calibration'].includes(owner)) return 'Dev console';
-  return owner === 'operator-ui' ? 'Operator UI' : owner;
-}
+const CLIENT = {
+  'agv-page': 'AGV page', 'dev-console': 'Dev console', 'dev-console-robot': 'Robot control', calibration: 'Calibration',
+  'taki-dev': 'On-site client', 'operator-ui': 'Operator UI', 'ipc-panel': 'IPC screen', 'ur10e-rtde': 'UR10e',
+};
+export const controllerName = owner => !owner ? 'No control' : Object.hasOwn(CLIENT, owner) ? CLIENT[owner] : owner;
 
 export function leaseTime(remaining) {
   if (!Number.isFinite(remaining)) return '—';
@@ -54,7 +54,7 @@ export function indicatorModels(state, report, age, elapsed) {
     lease: !state.owner ? null : timed(lease === null ? null : state.lease_limit_s - lease, state.lease_limit_s,
       state.lease_limit_s - 5, leaseTime(lease)),
     arm: arm === null ? null : timed(state.arm_confirmation_limit_s - arm, state.arm_confirmation_limit_s,
-      state.arm_confirmation_limit_s * .8, sec(arm) + ' left'),
+      state.arm_confirmation_limit_s * .8, state.transfer_progress && arm >= 120 ? Math.round(arm / 60) + ' min' : sec(arm) + ' left'),
     battery: batteryMeter(state, report),
   };
   if (trip && valid(trip.elapsed_s) && valid(trip.no_progress_s)) {
@@ -162,16 +162,16 @@ export function obstacleReported(report) {
 const STOP_REASON = {
   ur_emergency_stop: 'UR10e emergency stop', ur_protective_stop: 'UR10e protective stop',
   ur_feedback_lost: 'UR10e safety feedback lost',
-  operator_stop: 'Operator Stop', raw_stop: 'Raw halt', controller_lease_expired: 'Lease expired',
-  module_heartbeat_expired: 'No signal from the module', raw_grant_expired: 'Raw grant expired',
-  link_gap: 'AGV feedback gap', agv_obstacle: 'AGV obstacle', agv_fault: 'AGV fault',
+  operator_stop: 'Operator Stop', raw_stop: 'Stop from direct AGV control', controller_lease_expired: 'Lease expired',
+  module_heartbeat_expired: 'No signal from the module', raw_grant_expired: 'Direct AGV control expired',
+  link_gap: 'AGV report late', agv_obstacle: 'AGV obstacle', agv_fault: 'AGV fault',
   no_arrival: 'No arrival in time', no_acknowledgement: 'AGV did not acknowledge the call',
-  travel_gate: 'Travel safety check', low_battery: 'AGV battery below travel floor',
-  wire_write_failed: 'AGV command delivery failed', evidence_failure: 'Job evidence error',
-  operator_check: 'Operator check requested', executor_restart: 'IPC restart recovery',
-  travel_window_expired: 'Travel window expired', pose_evidence_lost: 'Travel pose check expired',
+  travel_gate: 'Travel safety check', low_battery: 'AGV battery too low for travel',
+  wire_write_failed: 'The IPC could not send the AGV command', evidence_failure: 'Record error. Check the saved records.',
+  operator_check: 'Operator check requested', executor_restart: 'The IPC restarted',
+  travel_window_expired: 'The travel period has ended', pose_evidence_lost: 'Travel pose check expired',
   tank_evidence_lost: 'Tank-clear check expired',
-  programme_stop: 'Programme Stop',
+  programme_stop: 'Program Stop',
   position_lost: 'Position lost', agv_external_stop: 'AGV e-stop or bumper', agv_did_not_start: 'AGV did not start',
 };
 
@@ -211,6 +211,6 @@ export function manualMoveText(move) {
 export function stopReason(trigger) {
   const reason = Object.hasOwn(STOP_REASON, trigger?.code) ? STOP_REASON[trigger.code] : null;
   if (!reason) return '';
-  const client = typeof trigger.client === 'string' ? ' · ' + trigger.client : '';
+  const client = typeof trigger.client === 'string' ? ' · ' + controllerName(trigger.client) : '';
   return reason + (station(trigger.station) ? ` at station ${trigger.station}` : '') + client;
 }

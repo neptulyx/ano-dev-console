@@ -90,8 +90,8 @@ def test_every_known_refusal_has_operator_text():
 def test_unknown_code_is_visible_with_technician_guidance():
     for error in ('future_ipc_code', 'bluetooth_calibration'):
         assert agv_feedback.describe(error) == {
-            'code': error, 'message': f'Reason reported: {error}.',
-            'hint': 'Check the log.',
+            'code': error, 'message': f'Unknown cause: {error}.',
+            'hint': 'Select Machine details & log. Check the last report.',
         }
 
 
@@ -99,7 +99,7 @@ def test_managed_wire_loss_points_to_fresh_feedback_and_operator_check():
     state = {'executor_health': {'wired_link_managed': True}}
     feedback = agv_feedback.describe(agv.LINK_LOST, state)
     assert feedback['code'] == 'wired_feedback_lost'
-    assert 'IPC lost fresh wired AGV feedback' in feedback['message']
+    assert 'IPC has no current report from the AGV cable' in feedback['message']
     assert 'Operator check' in feedback['hint']
 
 
@@ -148,3 +148,20 @@ def test_both_pages_can_use_the_same_wired_reading(connected, age, stale):
                  status_time=report['observed_at'] if connected else None)
     assert agv_feedback.station_snapshot(report, state) == dict(report, stale=stale)
     assert agv_feedback.station_snapshot(None, state) is None
+
+
+@pytest.mark.parametrize(('reason', 'code', 'text'), [
+    ('The AGV page has control. Wait for it to release control.', 'owner_changed', 'AGV page'),
+    ('The IPC has no current tank clearance and equipment-off report. Check the tank and equipment signals.',
+     'track_interlocks', 'tank'),
+    ('The operator took back control. Check the job result before you request control again.',
+     'wired_action_blocked', 'job result'),
+    ('The travel period has ended. Check the travel period on the IPC.', 'travel_window_closed', 'travel period'),
+    ('Check the IPC screen. Complete the station 1 steps before you request control.', 'position_lost', 'station 1'),
+])
+def test_ipc_instructions_keep_their_meaning_on_the_console(reason, code, text):
+    answer = agv_feedback.describe(reason)
+    assert answer['code'] == code
+    assert text in answer['message'] + answer['hint']
+    assert 'Reason reported' not in answer['message']
+    assert 'supervisor' not in answer['hint']

@@ -334,7 +334,7 @@ def test_loop_claim_arm_submit_and_reload(tmp_path, monkeypatch, fault):
                           module_attestation=dict(owner=ROBOT_OWNER, confirmed=True, operator='operator',
                                                   lease_id=state['module_lease_id'],
                                                   loop=dict(job_id='fixture-loop', params=params, tanks_clear_equipment_off=True)))
-            with pytest.raises(ValueError, match='Enroll'):
+            with pytest.raises(ValueError, match='Select Sign in'):
                 link.submit(review)
             with monkeypatch.context() as stale:
                 stale.setattr(link, 'feedback_sampled', link.feedback_sampled - 10)

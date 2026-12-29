@@ -45,25 +45,25 @@ const canUndo = computed(() => undo.value &&
   writable.value.find(item => item.field === undo.value.field)?.value === undo.value.old);
 const connected = computed(() => Boolean(session.value && state.value?.connected));
 const connection = computed(() => connecting.value ? 'Scanning and connecting…' : connected.value ? 'Connected' : state.value?.active
-  ? 'Another Bluetooth maintenance session is open.' : 'Disconnected');
+  ? 'Another page has the Bluetooth link.' : 'Disconnected');
 const routeRows = computed(() => Object.entries(state.value?.route?.records ?? {}).flatMap(([direction, rows]) =>
   rows.map((raw, index) => ({ key: direction + '-' + index, direction: direction === 'outbound' ? 'Outbound' : 'Return',
     record: index + 1, raw }))));
 const routeBlock = computed(() => guidance(state.value?.feedback?.blocked, state.value?.blocked));
-const enroll = computed(() => props.readOnly ? 'This browser needs operator enrollment. Enroll with the saved operator key.' : '');
-const commonBlock = computed(() => enroll.value || (busy.value ? 'A Bluetooth request is in progress. Wait for it to finish.' :
-  !connected.value ? 'This tab has no open Bluetooth session. Press Connect first.' : ''));
+const enroll = computed(() => props.readOnly ? 'Select Sign in to use Bluetooth.' : '');
+const commonBlock = computed(() => enroll.value || (busy.value ? 'Wait for the Bluetooth reply.' :
+  !connected.value ? 'Press Connect first.' : ''));
 const writeAccessBlock = computed(() => commonBlock.value ||
-  (wiredOnly.value ? 'Settings writes are available through Wired only.' : '') ||
+  (wiredOnly.value ? 'Use the wired link to change settings.' : '') ||
   (linkedSpeed.value ? state.value?.linked_speed_block : routeBlock.value));
 const settingsBlock = computed(() => writeAccessBlock.value ||
   (review.value ? 'A review is already open. Confirm or cancel it first.' : ''));
-const connectBlock = computed(() => enroll.value || (busy.value ? 'A Bluetooth request is in progress. Wait for it to finish.' :
+const connectBlock = computed(() => enroll.value || (busy.value ? 'Wait for the Bluetooth reply.' :
   !state.value ? 'Bluetooth status has not loaded. Wait or reload the page.' :
     !state.value.configured ? "The AGV's identity is missing. Configure its Bluetooth name or address." :
-      state.value.active ? 'A Bluetooth session is open. Disconnect it before opening a new one.' : ''));
+      state.value.active ? 'Bluetooth is in use. Press Disconnect on the page that has the link.' : ''));
 const writeBlock = computed(() => settingsBlock.value || (canReview.value ? '' : !selected.value ?
-  'No setting is selected. Choose an editable setting and read its current value.' :
+  'Select a setting. Press Read settings to check the value.' :
   selected.value.value == null ? 'The current value is unknown. Press Read settings.' :
   linkedSpeed.value ? `Enter a value below ${selected.value.value}, between ${selected.value.minimum} and ${selected.value.maximum} m/h.` :
   `Enter a value different from ${selected.value.value}, between ${selected.value.minimum} and ${selected.value.maximum}.`));
@@ -81,7 +81,7 @@ const actionLabel = {
   write: 'Write Bluetooth setting', undo: 'Undo Bluetooth write', recover: 'Verify Bluetooth speed',
   'review-clear': 'Review route clear', clear: 'Clear route', heartbeat: 'Keep Bluetooth session open',
 };
-const serviceUnavailable = 'Katana’s Bluetooth page cannot reach its service. Reload the page and check the connection.';
+const serviceUnavailable = 'The Dev console has no Bluetooth reply. Check the link. Reload the page.';
 const route = computed(() => state.value?.route);
 watch(() => Boolean(error.value || readError.value || route.value?.error ||
   (state.value?.active && (linkedSpeed.value ? state.value.linked_speed_block : routeBlock.value))),
@@ -137,9 +137,9 @@ async function run(action, details = {}) {
       review.value = null;
     }
     if (action === 'read') {
-      outcome.value = next.battery_bms === null ? 'BMS unavailable.'
-        : next.bms_history_saved === true ? 'Bluetooth read complete. BMS sample saved to battery history.'
-        : next.bms_history_saved === false ? 'Bluetooth read complete. IPC history could not save the BMS sample.'
+      outcome.value = next.battery_bms === null ? 'Settings received. No battery report. Press Read settings to try again.'
+        : next.bms_history_saved === true ? 'Settings received. Battery history updated.'
+        : next.bms_history_saved === false ? 'Settings received. The IPC could not save the battery report. Check the IPC storage.'
         : 'Bluetooth read complete.';
     }
     if (action === 'recover') outcome.value = 'Bluetooth and wired speed verified.';
@@ -221,9 +221,9 @@ onUnmounted(() => {
     <template #content>
     <Tag role="status" :value="connection + (busy && connected ? ' · Working…' : '')"
       :severity="connected ? 'success' : 'secondary'" />
-    <Message v-if="state?.active" severity="warn">RS485 Connect and Arm are blocked because Bluetooth is open. Disconnect here before using Wired.</Message>
-    <Message v-if="linkedSpeed" severity="info">Dev mode allows a lower drive speed (7D) while idle and disarmed. The IPC verifies the change before releasing its maintenance fence.</Message>
-    <Message v-else-if="wiredOnly" severity="info">Settings writes are available through Wired only.</Message>
+    <Message v-if="state?.active" severity="warn">Bluetooth blocks the wired link and Arm. Press Disconnect before you use the wired link.</Message>
+    <Message v-if="linkedSpeed" severity="info">In Dev mode, you can decrease the speed when the AGV is idle and disarmed. The IPC checks the new speed.</Message>
+    <Message v-else-if="wiredOnly" severity="info">Use the wired link to change settings.</Message>
     <Message v-else-if="routeBlock" severity="warn">Bluetooth setting changes and route clear blocked. {{ routeBlock }}</Message>
     <div class="field-row">
       <Button data-ui="agv.bluetooth.connect" type="button" :disabled="Boolean(connectBlock)" v-tooltip.top="connectBlock"
@@ -237,9 +237,9 @@ onUnmounted(() => {
     <p v-if="commonBlock" id="bluetooth-session-block">Read settings and Disconnect blocked. {{ commonBlock }}</p>
     <section data-ui="agv.bluetooth.recovery" v-if="linkedSpeed && state?.linked_speed_recovery_id" aria-labelledby="bluetooth-recovery-title">
       <h3 id="bluetooth-recovery-title">Verify Bluetooth speed</h3>
-      <p id="bluetooth-recovery-help">Confirm at the physical AGV e-stop. The IPC keeps Arm blocked until fresh Bluetooth and wired readings agree.</p>
+      <p id="bluetooth-recovery-help">Stand at the AGV e-stop. Arm stays off until the two speed readings agree.</p>
       <div class="field-row">
-        <label for="bluetooth-recovery-operator">Operator name</label>
+        <label for="bluetooth-recovery-operator">Operator name · Enter your name for the speed check.</label>
         <InputText id="bluetooth-recovery-operator" data-ui="agv.bluetooth.recovery.operator" v-model="recoveryOperator" maxlength="80"
           :disabled="Boolean(commonBlock)" aria-describedby="bluetooth-recovery-help" />
         <Button data-ui="agv.bluetooth.recover" type="button" :disabled="Boolean(commonBlock || !recoveryOperator.trim())"
@@ -249,13 +249,14 @@ onUnmounted(() => {
     <Message v-if="error || readError" severity="error">{{ error || readError }}</Message>
     <Message v-if="outcome" severity="info" variant="simple" role="status">{{ outcome }}</Message>
 
-    <h3>RS485 learned route</h3>
+    <div class="routes">
+    <section data-ui="agv.bluetooth.wired.route"><h3>Route on the wired link</h3>
     <p>{{ stationReport(state?.max_stations) }}</p>
-    <p>The learned station count and current position come from Wired status on the AGV page.
-      Bluetooth can read raw route records. It cannot show the decoded learned route.</p>
-    <h3>Stored Bluetooth route</h3>
+    <p>Bluetooth shows the records. Use the wired link to see the station numbers.</p>
+    </section>
+    <section data-ui="agv.bluetooth.stored.route"><h3>Stored Bluetooth route</h3>
     <p v-if="route?.counts">{{ formatCounts(route.counts) }}</p>
-    <p v-else>Connect and read settings to see the stored route.</p>
+    <p v-else>Press Connect. Press Read settings to see the stored route.</p>
     <Message v-if="route?.error" severity="error">Read station records refused. {{ guidance(state?.feedback?.route, route.error) }}</Message>
     <Disclosure data-ui="agv.bluetooth.records" v-if="route?.records && route?.counts?.some(count => count > 0)" toggle-id="agv.bluetooth.recordstoggle">
       <template #heading>Station records</template>
@@ -271,18 +272,19 @@ onUnmounted(() => {
         @click="run('review-clear')">Clear route</Button>
       <small v-if="settingsBlock" id="bluetooth-clear-block">Clear route blocked. {{ settingsBlock }}</small>
     </div>
-    <p>Station dwell, action and bulk edits are not yet available. Their effects on this controller are unverified.</p>
-    <p>Bluetooth jog, Start, learning start and Stop. Not available: the Bluetooth stop is not verified yet.</p>
+    </section>
+    </div>
+    <p>The Bluetooth Stop has no test result. Use the wired link for motion and Stop.</p>
     <div v-if="clearResult" data-ui="agv.bluetooth.clearresult">
       <p>Before clear: {{ formatCounts(clearResult.before) }}</p>
       <p>After clear: {{ formatCounts(clearResult.after) }}</p>
       <template v-if="cleared">
         <h4>Learn the route with the green button</h4>
         <ol>
-          <li>Disconnect Bluetooth and follow the site's attended learning procedure.</li>
+          <li>Press Disconnect. Follow the supervised procedure to teach the route.</li>
           <li>Place the AGV on the tape about 1 m before the double line, with the display facing the line.</li>
-          <li>Power on and press the onboard green button toward the double line.</li>
-          <li>Blue finds the start, purple learns the route, and pulsing red at the far end marks completion.</li>
+          <li>Switch on the power. Press the green button on the AGV toward the double line.</li>
+          <li>Blue shows the start. Purple shows that the AGV learns the route. Red pulses at the far end show that the route is complete.</li>
           <li>Check the learned stations against the floor marks.</li>
         </ol>
       </template>
@@ -290,10 +292,12 @@ onUnmounted(() => {
 
     <form data-ui="agv.bluetooth.write" v-if="connected && !readOnly && !wiredOnly" class="field-row" novalidate aria-label="Write one setting" @submit.prevent="reviewWrite">
       <label for="bluetooth-field">Setting
+        <small>Select one setting to change.</small>
         <Select :pt="{ label: { 'data-ui': 'agv.bluetooth.field' } }" input-id="bluetooth-field" aria-label="Setting" v-model="field" placeholder="Select a setting"
           :options="writable" option-value="field" :option-label="item => item.field + ' · ' + item.name" @update:model-value="value = ''" />
       </label>
       <label for="bluetooth-value">New value
+        <small>{{ selected ? selected.minimum + ' to ' + selected.maximum + (linkedSpeed ? ' m/h' : '') : 'Select a setting first.' }}</small>
         <InputText data-ui="agv.bluetooth.value" id="bluetooth-value" v-model="value" inputmode="numeric"
           :disabled="!selected" fluid
           :invalid="Boolean(valueError)" :aria-invalid="valueError ? 'true' : undefined"
@@ -325,7 +329,10 @@ onUnmounted(() => {
       <Button data-ui="agv.bluetooth.cancel" type="button" @click="review = null">Cancel</Button>
     </section>
 
-    <DataTable data-ui="agv.bluetooth.settings.table" :value="state?.fields ?? []" data-key="field" size="small"
+    <Disclosure class="mt-3" toggle-id="agv.bluetooth.values">
+      <template #heading>More settings · Bluetooth records and values</template>
+      <p>You cannot change station wait times or actions here. Check one setting at a time.</p>
+      <DataTable data-ui="agv.bluetooth.settings.table" :value="state?.fields ?? []" data-key="field" size="small"
       :pt="{ table: { 'aria-label': 'Bluetooth settings and controller words' },
         bodyRow: ({ props }) => ({ 'data-ui': 'agv.bluetooth.row', 'data-ui-key': props.rowData.field }) }">
       <template #header>Bluetooth settings and controller words</template>
@@ -335,12 +342,16 @@ onUnmounted(() => {
       <Column field="meaning" header="Meaning"><template #body="{ data }">
         {{ data.meaning }}<template v-if="data.read_only_reason"> Read-only. {{ data.read_only_reason }}</template>
       </template></Column>
-    </DataTable>
+      </DataTable>
+    </Disclosure>
     </template>
   </Card>
 </template>
 
 <style scoped>
+.routes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: .75rem; margin-block: .65rem; }
+.routes section { min-width: 0; padding: .75rem; border: 1px solid var(--p-content-border-color); border-radius: .5rem; }
+.routes h3 { font-weight: 600; }
 .agv-bluetooth .p-message { margin-block: .4rem; }
 .field-row { align-items: end; margin-block: .75rem; gap: .75rem; flex-wrap: wrap; }
 label { display: grid; gap: .3rem; }

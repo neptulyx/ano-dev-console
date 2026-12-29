@@ -53,7 +53,7 @@ it('shows the reason of the IPC and of a refusal', async () => {
   expect(app.get('#agv-power-note').text()).toBe('Disarm first.');
 });
 
-it.each([[null, {}, 'No IPC data.'], [idle, { readOnly: true }, 'Enroll this browser']])(
+it.each([[null, {}, 'No power report. Check the IPC link.'], [idle, { readOnly: true }, 'Select Sign in']])(
   'locks every button without data or enrollment', async (state, props, note) => {
     await open(state, props);
     expect(enabled()).toEqual([]);

@@ -6,7 +6,7 @@ import runpy
 ROOT = Path(__file__).parents[4]
 MODULES = ROOT / 'calibration/src/anodizing-modules'
 # The IPC supplies these texts.
-IPC_SCREEN = {'No signal', 'UR10e: no signal (Dev mode)', 'Confirm hold', 'Abort job', 'Discard arrival'}
+IPC_SCREEN = {'No signal', 'UR10e: no signal (Dev mode)', 'Discard arrival'}
 # The console never sends these actions to the station. They move the robot or need the pendant.
 BLOCKED = {'/api/teaching': {'vertical_descent', 'validate_move', 'return_observation'},
            '/api/calibration': {'manual', 'replay', 'plan', 'collect'},

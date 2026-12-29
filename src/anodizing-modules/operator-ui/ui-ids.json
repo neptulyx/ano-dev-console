@@ -41,7 +41,7 @@
   },
   {
     "id": "agv.arm.enroll",
-    "description": "Open browser enrollment for module Arm",
+    "description": "Open Sign in for Arm",
     "component": "AgvOwnership.vue"
   },
   {
@@ -170,6 +170,11 @@
     "component": "AgvBluetooth.vue"
   },
   {
+    "id": "agv.bluetooth.stored.route",
+    "description": "Station records on the Bluetooth link",
+    "component": "AgvBluetooth.vue"
+  },
+  {
     "id": "agv.bluetooth.tab",
     "description": "Open the Bluetooth maintenance tab",
     "component": "AgvPage.vue"
@@ -182,6 +187,16 @@
   {
     "id": "agv.bluetooth.value",
     "description": "Enter the new setting value",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.values",
+    "description": "Show the Bluetooth records and values",
+    "component": "AgvBluetooth.vue"
+  },
+  {
+    "id": "agv.bluetooth.wired.route",
+    "description": "Station numbers on the wired link",
     "component": "AgvBluetooth.vue"
   },
   {
@@ -325,6 +340,11 @@
     "component": "AgvPage.vue"
   },
   {
+    "id": "agv.job.info",
+    "description": "Show the current job number",
+    "component": "AgvPage.vue"
+  },
+  {
     "id": "agv.jobs.item",
     "description": "Origin, job ID and status for one IPC job",
     "component": "AgvPage.vue"
@@ -380,6 +400,11 @@
     "component": "StopBar.vue"
   },
   {
+    "id": "agv.link.info",
+    "description": "Show the AGV link readings",
+    "component": "AgvPage.vue"
+  },
+  {
     "id": "agv.link.panel",
     "description": "Link panel",
     "component": "AgvPage.vue"
@@ -425,6 +450,11 @@
     "component": "AgvPage.vue"
   },
   {
+    "id": "agv.lock.info",
+    "description": "Show technical details for each lock",
+    "component": "AgvPage.vue"
+  },
+  {
     "id": "agv.lowbattery.cancel",
     "description": "Cancel the active low-battery override",
     "component": "StopBar.vue"
@@ -456,7 +486,7 @@
   },
   {
     "id": "agv.movement.arm",
-    "description": "Arm or disarm manual AGV commands",
+    "description": "Switch between Arm and Disarm for manual AGV moves",
     "component": "AgvOwnership.vue"
   },
   {
@@ -486,17 +516,17 @@
   },
   {
     "id": "agv.owner.manual",
-    "description": "Select the AGV page owner",
+    "description": "Select AGV page",
     "component": "AgvOwnership.vue"
   },
   {
     "id": "agv.owner.panel",
-    "description": "Current executor owner and Arm binding",
+    "description": "Show which client has control and which client has Arm",
     "component": "AgvOwnership.vue"
   },
   {
     "id": "agv.owner.release",
-    "description": "Release the current built-in owner",
+    "description": "Release control of the AGV",
     "component": "AgvOwnership.vue"
   },
   {
@@ -870,6 +900,11 @@
     "component": "AgvPage.vue"
   },
   {
+    "id": "agv.visit.info",
+    "description": "Show the last station visit number",
+    "component": "AgvPage.vue"
+  },
+  {
     "id": "config.tabs.boxes",
     "description": "Open the Boxes tab",
     "component": "App.vue"
@@ -945,6 +980,11 @@
     "component": "AgvOwnership.vue"
   },
   {
+    "id": "loop.height",
+    "description": "Set the distance from the grip point to the bottom of the item",
+    "component": "PickLoop.vue"
+  },
+  {
     "id": "loop.input",
     "description": "Loop setting",
     "component": "PickLoop.vue"
@@ -981,7 +1021,7 @@
   },
   {
     "id": "loop.travel",
-    "description": "Move the arm to the travel pose",
+    "description": "Move to travel pose",
     "component": "AgvOwnership.vue"
   },
   {
@@ -1023,6 +1063,11 @@
     "id": "operator.readonly",
     "description": "Read-only operator mode notice",
     "component": "StopBar.vue"
+  },
+  {
+    "id": "power.ur.info",
+    "description": "Show the UR10e mode and program state",
+    "component": "PowerCard.vue"
   },
   {
     "id": "safety.controls.open",
@@ -1092,6 +1137,21 @@
   {
     "id": "stage.panel",
     "description": "Show the IPC stages",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.report",
+    "description": "Show the full job report",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.result",
+    "description": "Show the stage result",
+    "component": "Stage.vue"
+  },
+  {
+    "id": "stage.settings",
+    "description": "Show the saved project check value",
     "component": "Stage.vue"
   },
   {

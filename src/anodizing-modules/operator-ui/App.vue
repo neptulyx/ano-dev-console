@@ -56,7 +56,7 @@ watch(enrolled, (active, _, onCleanup) => {
   }
   void load();
 });
-const agv = useAgv(isAgv, null, null, computed(() => page.value === '/pick-place'), readOnly);
+const agv = useAgv(isAgv, computed(() => page.value === '/pick-place'), readOnly);
 watch(() => agv.haltRevision, disarm, { flush: 'sync' });
 // A Stop from another tab, the IPC or a client also ends the approval of this tab.
 watch(() => [agv.state.executor_stop?.stop_id, agv.state.executor_stop_history?.generation].join(), disarm, { flush: 'sync' });
@@ -173,7 +173,7 @@ onUnmounted(() => {
     <StationWorkspace v-if="stationReady" :layout="stationLayout" :page="stationPage"
       :heading="page === '/pick-place' || page === '/config' ? '' : headings[page]" />
     <Message v-else-if="!isAgv" severity="warn">
-      <template v-if="service?.required && !enrolled">Enroll this browser to use {{ headings[page] }}.</template>
+      <template v-if="service?.required && !enrolled">Select Sign in to use {{ headings[page] }}.</template>
       <template v-else>The IPC is not connected. Check that it is on.</template>
     </Message>
     <div ref="detailsPanel" class="details-panel" />

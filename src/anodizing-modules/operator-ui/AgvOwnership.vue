@@ -9,20 +9,23 @@ import ProgressSpinner from 'openvue/progressspinner';
 import ToggleSwitch from 'openvue/toggleswitch';
 import OperatorButton from './OperatorButton.vue';
 import StateIcon from './StateIcon.vue';
-import { controllerName } from '../app/anodizing_web/agv_assets/indicators.mjs';
-import { PAUSED_ARM } from './useAgv.js';
-import { ownerLabel, POSES } from './agvFeedback';
+import { CHOOSE_OWNER, PAUSED_ARM } from './useAgv.js';
+import { ownerLabel, pauseAdvice, POSES, releaseTarget } from './agvFeedback';
 import { armed as pageArmed, armReason as pageArmReason, disarm, disarms, setArm } from '@station/operatorArm';
 
 const { agv, full, agvPage, armReasonId, loop } = defineProps({
   agv: { type: Object, required: true }, full: Boolean, agvPage: Boolean, armReasonId: String, loop: Object,
 });
 const ownerSummary = computed(() => {
-  const owner = controllerName(agv.state.owner);
-  const armed = (agv.state.armed !== false && !agv.freshReport) || agv.serviceError || agv.state.executor_reachable === false ? 'Arm state unknown' :
+  const owner = ownerLabel(agv.state.owner);
+  if (loop && oneStep.value && !agv.armed) {
+    return owner + ' · ' + (pageArmed.value ? 'Page approval on' : 'Page approval off');
+  }
+  const armed = (agv.state.armed !== false && !agv.freshReport) || (agv.serviceError && !agv.armed) || agv.state.executor_reachable === false ? 'Arm state unknown' :
     agv.armed ? agv.state.armed_for ? 'Armed for ' + ownerLabel(agv.state.armed_for) : 'Armed' :
     'Disarmed';
-  return `Controlled by ${owner} · ${armed}`;
+  if (agv.armed && agv.state.armed_for && agv.state.armed_for === agv.state.owner) return armed;
+  return `${owner} · ${armed}`;
 });
 const checkReason = computed(() => {
   const check = agv.state.operator_check;
@@ -38,17 +41,18 @@ const restoreOwner = computed(() => agv.state.retained_owner_recovery === true);
 function ownerBlock(restoring = false) {
   if (loop && (agv.state.armed || agv.state.arming || agv.state.raw_review_pending || agv.state.recipe_active ||
       !agv.state.module_arm_enrolled || agv.freshReport?.stopped !== true || agv.freshReport.actual_speed_m_h !== 0))
-    return "Check enrollment. Wait for the AGV to stop and disarm.";
+    return "Check access on AGV. Wait for the AGV to stop. Switch off Arm.";
   if (checkReason.value && !restoring) return checkReason.value;
-  if (agv.operatorReadOnly) return 'Enroll the operator key to change the job owner.';
+  if (agv.operatorReadOnly) return 'Select Sign in to change control.';
   if (agv.state.programme_motion_block) return agv.blockText('programme_motion_block');
   if (agv.state.executor_job && ['accepted', 'running', 'waiting'].includes(agv.state.executor_job.state)) {
-    return `Job ${agv.state.executor_job.job_id ?? agv.state.executor_job.id ?? 'unknown'} is active. Wait for it to finish or use Stop.`;
+    return 'A job is active. Wait for it to finish or press Stop.';
   }
-  if (agv.state.manual_visit && !restoring) return `The visit to station ${agv.state.manual_visit.station} is still retained. Review its result before changing the job owner.`;
+  if (agv.state.manual_visit && !restoring) return `The visit to station ${agv.state.manual_visit.station} has a result. Check it before you change control.`;
   if (agv.state.stop_unconfirmed) return 'Press Unblock before you change the job owner.';
   if (agv.state.owner && !idleRobot.value && !['agv-page', 'calibration'].includes(agv.state.owner)) {
-    return `${agv.state.owner} owns the executor. Wait for it to release control or use Take back control when stopped.`;
+    if (agv.state.owner === robotOwner) return 'To use the AGV page, press Release robot control.';
+    return `${ownerLabel(agv.state.owner)} has control. Wait for it to release control.`;
   }
   return agv.busy ? 'Wait for the current request.' : '';
 }
@@ -58,6 +62,7 @@ const armConfirmation = ref(null);
 const armOperator = ref('');
 const armStation = ref('');
 const robotArm = computed(() => agv.state.owner === robotOwner);
+const showRobotChoice = computed(() => (loop ? agv.state.loop_available && !oneStep.value : agv.state.robot_step_available) && !robotArm.value);
 const station = computed(() => Number(armStation.value));
 const stationMissing = computed(() => !loop && robotArm.value &&
   (!Number.isInteger(station.value) || station.value < 1 || station.value > 255));
@@ -74,18 +79,18 @@ const externalOwner = computed(() => agv.state.executor_health?.take_back_contro
   agv.state.owner && !['agv-page', 'calibration'].includes(agv.state.owner));
 const takebackReason = computed(() => {
   const s = agv.state;
-  if (agv.operatorReadOnly || s.module_arm_enrolled === false) return 'Enroll this browser to take back control.';
+  if (agv.operatorReadOnly || s.module_arm_enrolled === false) return 'Select Sign in to take back control.';
   if (s.programme_motion_block || s.recipe_active || ['accepted', 'running', 'waiting'].includes(s.executor_job?.state)) {
-    return 'Press Stop first, then take back control.';
+    return 'Press Stop first. Then press Take back control.';
   }
   if (s.stop_unconfirmed || s.executor_stop?.confirmed === false) {
-    return 'Finish the pending Stop first.';
+    return 'Check the Stop result first.';
   }
   if (s.executor_reachable === false || !s.module_lease_id || !agv.freshReport ||
       agv.freshReport.stopped !== true || agv.freshReport.actual_speed_m_h !== 0) {
     return 'Wait for a new report that shows the AGV has stopped. The module must have a valid lease.';
   }
-  if (s.raw_review_pending) return 'Finish the raw settings review first.';
+  if (s.raw_review_pending) return 'Check the AGV settings on AGV first.';
   return agv.busy ? 'Wait for the current request.' : '';
 });
 function closeTakeback() {
@@ -112,16 +117,16 @@ const ackReview = ref(null);
 const ackOperator = ref('');
 const ackResetReason = computed(() => {
   const state = agv.state;
-  if (agv.operatorReadOnly || state.module_arm_enrolled === false) return 'Enroll the operator key first.';
-  if (state.stop_unconfirmed || state.executor_stop?.confirmed === false) return 'Finish the pending Stop first.';
+  if (agv.operatorReadOnly || state.module_arm_enrolled === false) return 'Select Sign in first.';
+  if (state.stop_unconfirmed || state.executor_stop?.confirmed === false) return 'Check the Stop result first.';
   if (state.armed || state.arming || state.owner !== 'agv-page' || state.recipe_active ||
       state.recovery_required || state.operator_check_required || state.programme_motion_block ||
       ['accepted', 'running', 'waiting', 'queued'].includes(state.executor_job?.state)) {
-    return 'Disarm, finish the job or Operator check, and select the AGV page owner.';
+    return 'Finish the job or Operator check. Switch off Arm. Press Select AGV page.';
   }
-  if (state.raw_review_pending) return 'Finish the raw settings review first.';
+  if (state.raw_review_pending) return 'Check the AGV settings on AGV first.';
   if (!agv.freshReport ||
-      agv.freshReport.stopped !== true || agv.freshReport.actual_speed_m_h !== 0) return 'Wait for fresh, stopped feedback.';
+      agv.freshReport.stopped !== true || agv.freshReport.actual_speed_m_h !== 0) return 'Wait for an AGV report at zero speed.';
   return agv.busy ? 'Wait for the current request.' : '';
 });
 function closeAckReset() {
@@ -139,7 +144,7 @@ function confirmAckReset() {
 }
 const armExpiry = computed(() => {
   const current = agv.state.module_attestation;
-  if (!current || !agv.armed || agv.moduleAttestationExpired) return null;
+  if (!current || !agv.armed || agv.moduleAttestationExpired || agv.armConfirmationRemaining === 0) return null;
   const time = new Date(current.expires_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
   const seconds = Math.ceil(agv.armConfirmationRemaining);
   return { time, countdown: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` };
@@ -159,7 +164,7 @@ watch(armConfirmation, value => {
 const loopBlock = computed(() => {
   const s = agv.state;
   if (!loop) return '';
-  if (!s.loop_available || !s.module_arm_enrolled) return 'Check enrollment and the IPC Pick/place service.';
+  if (!s.loop_available || !s.module_arm_enrolled) return 'Check access to Pick/place on the IPC.';
   if (oneStep.value && !robotArm.value) return ownerReason.value;
   if (!robotArm.value || !s.module_lease_id) return 'Select robot control.';
   if (agv.stale || agv.stopStarting || s.halt_pending || s.armed || s.arming || s.executor_job || s.manual_visit || s.raw_review_pending || s.recipe_active ||
@@ -168,14 +173,21 @@ const loopBlock = computed(() => {
   return agv.armReason === PAUSED_ARM ? '' : agv.armReason || '';
 });
 // A paused AGV cannot move. The arm can still go to its travel pose.
-const blockOf = params => loopBlock.value || (!params?.pose && agv.freshReport?.paused === true ? 'The AGV is paused. Press Release Pause first.' : '');
+const blockOf = params => loopBlock.value || (!params?.pose && agv.freshReport?.paused === true ? pauseAdvice(agv) : '');
 const startWhy = computed(() => !loop ? '' : blockOf(loop.params) || loop.reason || oneStep.value && pageArmReason() || '');
+const continueWhy = computed(() => !loop ? '' : blockOf(loop.resume) || oneStep.value && pageArmReason() || '');
 const poseWhy = computed(() => !loop ? '' : loopBlock.value || loop.pose?.reason || oneStep.value && pageArmReason() || '');
+// The Stop column already names the target and the action for this Pause.
+const startWhyId = computed(() => agv.state.executor_link && !agv.operatorReadOnly && releaseTarget(agv) &&
+  startWhy.value === pauseAdvice(agv) ? 'pause-path' : undefined);
 const poseWhyId = computed(() => poseWhy.value && poseWhy.value === startWhy.value ? 'agv-start-why' : undefined);  // Show a shared reason one time.
 watch(() => JSON.stringify([loop, agv.idleWait ? '' : loopBlock.value]), () => { armConfirmation.value = null; armOperator.value = ''; }, { flush: 'sync' });
 function reviewLoop(params) {
   if (!params || blockOf(params)) return;
-  armConfirmation.value = { ...armReview.value, plan: { job_id: crypto.randomUUID(), params, tanks_clear_equipment_off: true } };
+  const plan = { job_id: crypto.randomUUID(), params };
+  if (!params.pose && (params.station_a !== params.station_b || !agv.freshReport?.station_arrival ||
+      agv.freshReport.current_station !== params.station_a)) plan.tanks_clear_equipment_off = true;
+  armConfirmation.value = { ...armReview.value, plan };
   nextTick(() => armHeading.value?.focus());
 }
 async function claim(owner, id) {
@@ -211,7 +223,10 @@ function confirmArm() {
   if (!loop && agv.armReason || agv.state.module_arm_enrolled === false || !armConfirmation.value || !armOperator.value.trim() || stationMissing.value) return;
   const { lease_id, plan, ...review } = armConfirmation.value;
   const operator = armOperator.value.trim();
-  if (!oneStep.value) try { localStorage.setItem(operatorKey, operator); } catch {}
+  if (!oneStep.value) {
+    if (plan && pageArmed.value) disarm(); // Consume any switch left on in Calibration.
+    try { localStorage.setItem(operatorKey, operator); } catch {}
+  }
   armConfirmation.value = null;
   armOperator.value = '';
   void agv.post({ action: 'arm', armed: true, ...review,
@@ -219,12 +234,19 @@ function confirmArm() {
       ...(plan ? { loop: plan } : robotArm.value ? { station: station.value } : {}) } }, 'armed');
 }
 // A link setting changes on the reported result. Cancel the native switch's immediate toggle.
-const chooseOwner = 'Choose a job owner before arming.';
 const robotChosen = ref(false);
 const claimPage = computed(() => agvPage && oneStep.value && !agv.armed && agv.state.job_gateway && !agvOwnerReason.value &&
   (!agv.state.owner || agv.state.owner === 'calibration' && !agv.state.calibration_awaiting_arm ||
     idleRobot.value && agv.state.loop_available && !robotChosen.value));
-const armBlock = computed(() => claimPage.value && agv.armReason === chooseOwner ? '' : agv.armReason);
+const armBlock = computed(() => claimPage.value && agv.armReason === CHOOSE_OWNER ? '' : agv.armReason);
+const armAdvice = computed(() => {
+  if (!armBlock.value) return '';
+  if (armBlock.value === CHOOSE_OWNER && !showRobotChoice.value) {
+    return restoreOwner.value ? 'Arm blocked. Press Restore AGV page ownership.' : 'Arm blocked. No page has control. Press Select AGV page.';
+  }
+  if (armBlock.value === PAUSED_ARM && !agv.operatorReadOnly && releaseTarget(agv)) return 'Arm blocked by Pause.';
+  return (agv.armed ? 'Disarm' : 'Arm') + ' blocked. ' + armBlock.value;
+});
 async function requestArm(event) {
   event.preventDefault();
   if (armBlock.value) return;
@@ -241,16 +263,17 @@ async function requestArm(event) {
 
 <template>
   <Card v-if="full" data-ui="agv.owner.panel" class="ownership-card movement [--p-card-body-padding:.75rem]" aria-labelledby="job-owner-title" :data-armed="Boolean(agv.armed)">
-    <template #title><h2 id="job-owner-title" class="m-0">Job ownership</h2></template>
+    <template #title><h2 id="job-owner-title" class="m-0">Control and Arm</h2></template>
     <template #content>
       <p>{{ ownerSummary }}<template v-if="armExpiry"> · confirmation valid until {{ armExpiry.time }} ({{ armExpiry.countdown }} remaining)</template></p>
       <Message v-if="agv.moduleAttestationExpired" severity="warn">The module Arm confirmation expired. Confirm and Arm again.</Message>
+      <p v-if="loop && agv.armed && agv.state.owner === 'agv-page' && !agv.state.executor_job && !armBlock">To use Pick/place, switch to Disarm.</p>
       <p v-if="checkReason && agv.state.job_gateway" id="agv-owner-check-reason">{{ restoreOwner ? 'Restore AGV page ownership, then finish Operator check.' : checkReason }}</p>
       <div v-if="agv.state.job_gateway" class="owner-actions my-[.35rem]" role="group" aria-label="Job owner actions">
         <OperatorButton v-if="!(loop && oneStep) && (agv.state.owner !== 'agv-page' || restoreOwner)" explain fluid outlined data-ui="agv.owner.manual" id="job-owner-agv" :label="restoreOwner ? 'Restore AGV page ownership' : 'Select AGV page'"
           :why="agvOwnerReason" :why-id="checkReason && !restoreOwner ? 'agv-owner-check-reason' : agvOwnerReason === ownerReason ? 'agv-owner-reason' : undefined"
           :outcome="agv.feedback('job-owner-agv')" @press="agv.post({ action: 'claim_owner', owner: 'agv-page' }, 'job-owner-agv')" />
-        <OperatorButton explain fluid outlined data-ui="agv.owner.robot" v-if="(loop ? agv.state.loop_available && !oneStep : agv.state.robot_step_available) && !robotArm"
+        <OperatorButton explain fluid outlined data-ui="agv.owner.robot" v-if="showRobotChoice"
           id="job-owner-robot" label="Select robot control" :why="ownerReason" why-id="agv-owner-reason" :outcome="agv.feedback('job-owner-robot')"
           @press="robotChosen = true; agv.post({ action: 'claim_owner', owner: robotOwner }, 'job-owner-robot')" />
         <OperatorButton explain fluid outlined data-ui="agv.owner.robot.release" v-if="robotArm"
@@ -267,49 +290,51 @@ async function requestArm(event) {
       <section v-if="showAckReset" data-ui="agv.ackreset.panel" aria-label="Dev AGV link reset">
         <OperatorButton explain outlined data-ui="agv.ackreset.review" id="reset-ack" label="Reset AGV link"
           :why="ackResetReason" @press="ackReview = armReview" />
-        <p>An old status report could still be mistaken for new feedback. Use this only during supervised testing at the e-stop.</p>
+        <p>A new link cannot identify an old reply. Use Reset AGV link only for a supervised test at the e-stop.</p>
       </section>
       <p v-if="agv.feedback('reset-ack')" class="outcome" role="status">{{ agv.feedback('reset-ack').text }}</p>
       <OperatorButton v-if="agvPage && agv.state.dev_clear_stop === true &&
         agv.state.executor_stop?.confirmed === true && agv.state.executor_stop.stop_proof === 'feedback'"
         explain outlined data-ui="agv.stop.clear" id="clear-stop" label="Clear Stop" :why="clearStopReason"
         @press="agv.post({ action: 'clear_stop' }, 'clear-stop')" />
-      <p v-if="agv.state.executor_job">Current job {{ agv.state.executor_job.job_id }} · {{ agv.state.executor_job.state }}</p>
-      <p v-if="!agv.stale && agv.state.executor_reachable && agv.state.dev_mode === true && agv.state.ipc_status_age_s + agv.sampleElapsed < 3">PLC: {{ agv.state.plc_reading }} · not used in Dev mode</p>
-      <div v-if="loop && !agv.armed" class="grid gap-2">
+      <p v-if="agv.state.executor_job">Current job · {{ agv.state.executor_job.state }}</p>
+      <div v-if="loop && !agv.armed" class="loop-actions grid gap-2">
         <div v-if="oneStep" class="operator-arm" :class="{ armed: pageArmed }">
-          <label for="loop-arm"><ToggleSwitch input-id="loop-arm" :pt="{ input: { 'data-ui': 'loop.arm' } }" :model-value="pageArmed" @update:model-value="setArm" /> Arm</label>
-          <small>Arm unlocks the orange buttons. It confirms that you are at the e-stop, the path, the tanks and the doors are clear, the equipment is off, and the TCP and the tool box are correct.</small>
+          <label for="loop-arm"><ToggleSwitch input-id="loop-arm" :pt="{ input: { 'data-ui': 'loop.arm' } }" :model-value="pageArmed" @update:model-value="setArm" /> {{ pageArmed ? 'Disarm' : 'Arm' }}</label>
+          <small>Arm permits motion. You are at the e-stop. The path and doors are clear. The TCP and Tool box are correct. For an AGV trip, the tanks are clear and the equipment is off.</small>
         </div>
-        <OperatorButton v-if="loop.resume" :motion="oneStep" fluid id="continue" data-ui="loop.continue" label="Continue" :why="blockOf(loop.resume) || oneStep && pageArmReason() || ''" @press="startLoop(loop.resume)" />
-        <OperatorButton :motion="oneStep" fluid id="start" data-ui="loop.start" :label="loop.start || 'Start'" :why="startWhy" @press="startLoop(loop.params)" />
-        <OperatorButton v-if="loop.pose" :motion="oneStep" fluid id="travel-pose" data-ui="loop.travel" label="Move the arm to the travel pose" :why="poseWhy" :why-id="poseWhyId" @press="startLoop(loop.pose.params)" />
+        <small v-if="loop.resume" class="saved-step"><strong>{{ loop.savedAction }}</strong><template v-if="loop.savedTool"> · Boxes {{ loop.savedTool }}</template></small>
+        <OperatorButton v-if="loop.resume" :motion="oneStep" fluid id="continue" data-ui="loop.continue" label="Continue" :why="continueWhy" :why-id="continueWhy && continueWhy === startWhy ? startWhyId || 'agv-start-why' : undefined" @press="startLoop(loop.resume)" />
+        <OperatorButton :motion="oneStep" fluid id="start" data-ui="loop.start" :label="loop.start || 'Start'" :why="startWhy" :why-id="startWhyId" @press="startLoop(loop.params)" />
+        <OperatorButton v-if="loop.pose" :motion="oneStep" fluid id="travel-pose" data-ui="loop.travel" label="Move to travel pose" :why="poseWhy" :why-id="poseWhyId" @press="startLoop(loop.pose.params)" />
         <div v-if="loop.pose" class="grid grid-cols-2 gap-2" role="group" aria-label="Gripper">
           <OperatorButton v-for="pose in ['open', 'close']" :key="pose" :motion="oneStep" fluid :id="'gripper-' + pose" data-ui="loop.gripper" :data-ui-key="pose" :label="POSES[pose]"
             :why="poseWhy" :why-id="poseWhyId || (poseWhy ? 'agv-travel-pose-why' : undefined)" @press="startLoop({ ...loop.pose.params, pose })" />
-          <small class="col-span-2">The arm does not move. Open drops the item: hold it first.</small>
+          <small class="col-span-2">Hold the item before you press Open gripper.</small>
         </div>
       </div>
       <label v-else for="agv-armed" class="check">
         <ToggleSwitch input-id="agv-armed" :model-value="Boolean(agv.armed)" :disabled="Boolean(armBlock)"
           :pt="{ input: { 'data-ui': 'agv.movement.arm', 'aria-describedby': (armReasonId || 'agv-armed-why') + ' agv-armed-outcome', onClick: requestArm } }" />
-        Armed
+        {{ agv.armed ? 'Disarm' : 'Arm' }}
         <i v-if="armBlock" class="pi pi-lock text-sm text-muted-color" aria-hidden="true" />
       </label>
-      <small v-if="!armReasonId && !(loop && oneStep && !agv.armed)" id="agv-armed-why" class="outcome">{{ armBlock ? (agv.armed ? 'Disarm' : 'Arm') + ' blocked. ' + armBlock :
-        oneStep && !agv.armed && !loop ? (moduleArm && !claimPage ? 'Arm lets ' + ownerLabel(agv.state.owner) + ' move the AGV for up to 30 minutes. ' : '') + 'Arm confirms that you are at the e-stop, the arm is folded, the path, the tanks and the doors are clear, and the equipment is off.' : '' }}</small>
+      <small v-if="!armReasonId && !(loop && oneStep && !agv.armed)" id="agv-armed-why" class="outcome">{{ armAdvice || (
+        oneStep && !agv.armed && !loop ? (moduleArm && !claimPage ? 'Arm lets ' + ownerLabel(agv.state.owner) + ' move the AGV for up to 30 minutes. ' : '') + 'You are at the e-stop. The arm is folded. The path, tanks and doors are clear. The equipment is off.' : '') }}</small>
+      <small v-if="!loop && agv.state.tank_permit === 'arm' && !agv.armed">Arm also confirms tanks clear, equipment off.</small>
       <p id="agv-armed-outcome" class="outcome" :data-state="agv.feedback('armed')?.tone">
         <ProgressSpinner v-if="agv.feedback('armed')?.pending" class="field-spinner" aria-hidden="true" />
         <StateIcon v-else :tone="agv.feedback('armed')?.tone" />{{ agv.feedback('armed')?.text }}
       </p>
-      <section v-if="armConfirmation" data-ui="agv.arm.attestation" aria-labelledby="module-arm-heading">
+      <section v-if="armConfirmation" class="arm-review" data-ui="agv.arm.attestation" aria-labelledby="module-arm-heading">
         <h3 id="module-arm-heading" ref="armHeading" tabindex="-1">Arm for {{ ownerLabel(armConfirmation.executor_owner) }}</h3>
-        <p>I am at the e-stop, the arm is folded, and the path and tank equipment are clear.</p>
-        <p>This confirmation covers the module’s moves for up to 30 minutes while it holds control.</p>
-        <p v-if="agv.state.module_arm_enrolled === false"><a data-ui="agv.arm.enroll" href="/operator-key">Enroll this browser again to confirm Arm for a module.</a></p>
+        <p v-if="armConfirmation.plan && !armConfirmation.plan.tanks_clear_equipment_off">You are at the e-stop. The arm path is clear.</p>
+        <p v-else>You are at the e-stop. The arm is folded. The path and tank equipment are clear.</p>
+        <p>Arm permits moves for up to 30 minutes while this client has control.</p>
+        <p v-if="agv.state.module_arm_enrolled === false"><a data-ui="agv.arm.enroll" href="/operator-key">Sign in to use Arm.</a></p>
         <p v-if="armConfirmation.plan">
-          The tanks are clear. The equipment is off for this run.
-          Check the TCP, the item dimensions and the path. Use the taught offsets.
+          <template v-if="armConfirmation.plan.tanks_clear_equipment_off">The tanks are clear. The equipment is off for this run.</template>
+          Check the TCP, item size and path. Use the taught offsets.
           Confirm to {{ armConfirmation.plan.params.continue_from ? 'continue' : 'start' }} the {{ armConfirmation.plan.params.pose ? { travel: 'move to the travel pose', open: 'opening of the gripper', close: 'closing of the gripper' }[armConfirmation.plan.params.pose] : armConfirmation.plan.params.only ? 'single ' + armConfirmation.plan.params.only : 'loop' }}.
           {{ armConfirmation.plan.params.only ? '' : 'A · ' }}{{ nameOf(armConfirmation.plan.params.project) }} · Station {{ armConfirmation.plan.params.station_a }} · Tank {{ armConfirmation.plan.params.tank_a }}
           <template v-if="!armConfirmation.plan.params.only">
@@ -317,24 +342,23 @@ async function requestArm(event) {
             · Transfers {{ armConfirmation.plan.params.transfers }}
           </template>
           · Boxes {{ nameOf(armConfirmation.plan.params.collision_scene) }} · Item {{ armConfirmation.plan.params.item_height_mm }} mm · Vertical {{ armConfirmation.plan.params.fast_speed_mm_s }} mm/s, last 100 mm {{ armConfirmation.plan.params.speed_mm_s }} mm/s, with item {{ armConfirmation.plan.params.item_speed_mm_s ?? armConfirmation.plan.params.speed_mm_s }} mm/s
-          · Job {{ armConfirmation.plan.job_id }}
         </p>
         <template v-else-if="robotArm">
-          <label for="module-arm-station">Station number</label>
+          <label for="module-arm-station">Station number · where the AGV stands</label>
           <InputText id="module-arm-station" v-model="armStation" data-ui="agv.arm.station" inputmode="numeric" />
         </template>
-        <label for="module-arm-operator">Operator name</label>
+        <label for="module-arm-operator">Operator name · your name</label>
         <InputText id="module-arm-operator" v-model="armOperator" data-ui="agv.arm.operator" maxlength="80" autocomplete="off" />
         <div class="controls">
           <OperatorButton explain :motion="Boolean(armConfirmation.plan)" id="confirm-module-arm" data-ui="agv.arm.confirm" label="Confirm and Arm"
-            :why="loopBlock || !loop && agv.armReason || (agv.state.module_arm_enrolled === false ? 'Enroll this browser again.' : !armOperator.trim() ? 'Enter the operator name.' : stationMissing ? 'Enter the station number.' : '')" @press="confirmArm" />
+            :why="loopBlock || !loop && agv.armReason || (agv.state.module_arm_enrolled === false ? 'Select Sign in again.' : !armOperator.trim() ? 'Enter the operator name.' : stationMissing ? 'Enter the station number.' : '')" @press="confirmArm" />
           <OperatorButton explain id="cancel-module-arm" data-ui="agv.arm.cancel" label="Cancel" @press="armConfirmation = null; armOperator = ''" />
         </div>
       </section>
       <Dialog :visible="Boolean(takeback)" modal append-to="self" @update:visible="closeTakeback">
         <template #header><h3 id="take-back-control-heading">Take back control from {{ ownerLabel(takeback?.executor_owner) }}</h3></template>
         <p>I am at the e-stop and the AGV is stopped. This ends the lease for the module and disarms the AGV.</p>
-        <label for="take-back-operator">Operator name</label>
+        <label for="take-back-operator">Operator name · your name</label>
         <InputText id="take-back-operator" v-model="takebackOperator" data-ui="agv.owner.takebackoperator" maxlength="80" autocomplete="off" />
         <div class="controls">
           <OperatorButton explain id="take-back-confirm" data-ui="agv.owner.takebackconfirm" label="Confirm takeback"
@@ -345,9 +369,9 @@ async function requestArm(event) {
       <Dialog :visible="Boolean(ackReview)" modal append-to="self" @update:visible="closeAckReset">
         <template #header><h3>Confirm AGV link reset</h3></template>
         <div id="ack-reset-review">
-          <p>I am at the e-stop and the AGV is stopped. Stay there during the quiet check. Arm is required again afterwards.</p>
-          <p>An old status report could still be mistaken for new feedback.</p>
-          <label for="ack-reset-operator">Operator name</label>
+          <p>I am at the e-stop and the AGV is stopped. Stay there while the IPC checks the link. Switch on Arm again after the check.</p>
+          <p>The AGV link can still give an old reply.</p>
+          <label for="ack-reset-operator">Operator name · your name</label>
           <InputText id="ack-reset-operator" data-ui="agv.ackreset.operator" v-model="ackOperator" maxlength="80" autocomplete="off" />
           <div class="controls">
             <OperatorButton explain id="ack-reset-confirm" data-ui="agv.ackreset.confirm" label="Confirm reset"

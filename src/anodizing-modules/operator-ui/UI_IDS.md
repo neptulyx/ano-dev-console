@@ -7,7 +7,7 @@ Use the ID when requesting a UI change, for example “make `agv.stop` bigger”
 Select one item in a repeated control by its key, for example `[data-ui="agv.call.station"][data-ui-key="2"]`.
 Some keys identify records or choices from the current data. OpenVue select options use `select.option` and the option value.
 
-224 registered IDs.
+236 registered IDs.
 
 | ID | Description | Source |
 | --- | --- | --- |
@@ -19,7 +19,7 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `agv.arm.attestation` | Review Arm confirmation for the current module | [AgvOwnership.vue](AgvOwnership.vue) |
 | `agv.arm.cancel` | Cancel the reviewed Arm confirmation | [AgvOwnership.vue](AgvOwnership.vue) |
 | `agv.arm.confirm` | Confirm and Arm the reviewed module | [AgvOwnership.vue](AgvOwnership.vue) |
-| `agv.arm.enroll` | Open browser enrollment for module Arm | [AgvOwnership.vue](AgvOwnership.vue) |
+| `agv.arm.enroll` | Open Sign in for Arm | [AgvOwnership.vue](AgvOwnership.vue) |
 | `agv.arm.operator` | Enter the operator name for the Arm record | [AgvOwnership.vue](AgvOwnership.vue) |
 | `agv.arm.station` | Enter the station number for Arm. | [AgvOwnership.vue](AgvOwnership.vue) |
 | `agv.battery.history` | AGV battery history and estimated runtime | [AgvPage.vue](AgvPage.vue) |
@@ -45,9 +45,12 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `agv.bluetooth.route.table` | Stored Bluetooth route table | [AgvBluetooth.vue](AgvBluetooth.vue) |
 | `agv.bluetooth.row` | A field in the Bluetooth settings map | [AgvBluetooth.vue](AgvBluetooth.vue) |
 | `agv.bluetooth.settings.table` | Bluetooth settings and controller words table | [AgvBluetooth.vue](AgvBluetooth.vue) |
+| `agv.bluetooth.stored.route` | Station records on the Bluetooth link | [AgvBluetooth.vue](AgvBluetooth.vue) |
 | `agv.bluetooth.tab` | Open the Bluetooth maintenance tab | [AgvPage.vue](AgvPage.vue) |
 | `agv.bluetooth.tabs` | AGV control and Bluetooth tab navigation | [AgvPage.vue](AgvPage.vue) |
 | `agv.bluetooth.value` | Enter the new setting value | [AgvBluetooth.vue](AgvBluetooth.vue) |
+| `agv.bluetooth.values` | Show the Bluetooth records and values | [AgvBluetooth.vue](AgvBluetooth.vue) |
+| `agv.bluetooth.wired.route` | Station numbers on the wired link | [AgvBluetooth.vue](AgvBluetooth.vue) |
 | `agv.bluetooth.wiredtab` | Open the RS485 control tab | [AgvPage.vue](AgvPage.vue) |
 | `agv.bluetooth.write` | Review changes to one Bluetooth setting | [AgvBluetooth.vue](AgvBluetooth.vue) |
 | `agv.call.attestation` | Review the station and confirm e-stop, folded arm, clear path and clear tank equipment | [AgvPage.vue](AgvPage.vue) |
@@ -76,6 +79,7 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `agv.holds.copy` | Copy IPC details | [AgvPage.vue](AgvPage.vue) |
 | `agv.holds.open` | Show holds on Stations | [AgvPage.vue](AgvPage.vue) |
 | `agv.holds.reset` | Review the reset | [AgvPage.vue](AgvPage.vue) |
+| `agv.job.info` | Show the current job number | [AgvPage.vue](AgvPage.vue) |
 | `agv.jobs.item` | Origin, job ID and status for one IPC job | [AgvPage.vue](AgvPage.vue) |
 | `agv.jobs.recent` | Recent IPC client jobs | [AgvPage.vue](AgvPage.vue) |
 | `agv.jobs.toggle` | Show recent IPC client jobs | [AgvPage.vue](AgvPage.vue) |
@@ -87,6 +91,7 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `agv.link.channel` | Link channel | [AgvPage.vue](AgvPage.vue) |
 | `agv.link.connect` | Connect | [StopBar.vue](StopBar.vue) |
 | `agv.link.disconnect` | Disconnect | [StopBar.vue](StopBar.vue) |
+| `agv.link.info` | Show the AGV link readings | [AgvPage.vue](AgvPage.vue) |
 | `agv.link.panel` | Link panel | [AgvPage.vue](AgvPage.vue) |
 | `agv.link.port` | Link port | [AgvPage.vue](AgvPage.vue) |
 | `agv.link.ports.refresh` | Refresh ports | [AgvPage.vue](AgvPage.vue) |
@@ -96,21 +101,22 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `agv.link.simulator.stations` | Simulator learned-station count | [AgvPage.vue](AgvPage.vue) |
 | `agv.link.sound` | Link sound | [AgvPage.vue](AgvPage.vue) |
 | `agv.link.transport` | Link transport | [AgvPage.vue](AgvPage.vue) |
+| `agv.lock.info` | Show technical details for each lock | [AgvPage.vue](AgvPage.vue) |
 | `agv.lowbattery.cancel` | Cancel the active low-battery override | [StopBar.vue](StopBar.vue) |
 | `agv.lowbattery.confirm` | Enable the reviewed low-battery override | [StopBar.vue](StopBar.vue) |
 | `agv.lowbattery.confirmation` | Show battery, floor, and override duration | [StopBar.vue](StopBar.vue) |
 | `agv.lowbattery.dismiss` | Close the low-battery override confirmation | [StopBar.vue](StopBar.vue) |
 | `agv.lowbattery.enable` | Review a low-battery override | [StopBar.vue](StopBar.vue) |
 | `agv.lowbattery.tag` | Show the remaining low-battery override time | [StopBar.vue](StopBar.vue) |
-| `agv.movement.arm` | Arm or disarm manual AGV commands | [AgvOwnership.vue](AgvOwnership.vue) |
+| `agv.movement.arm` | Switch between Arm and Disarm for manual AGV moves | [AgvOwnership.vue](AgvOwnership.vue) |
 | `agv.movement.command` | Movement command | [AgvPage.vue](AgvPage.vue) |
 | `agv.movement.extra` | Additional AGV movement commands | [AgvPage.vue](AgvPage.vue) |
 | `agv.movement.extra.command` | One additional AGV command | [AgvPage.vue](AgvPage.vue) |
 | `agv.movement.extra.toggle` | More commands | [AgvPage.vue](AgvPage.vue) |
 | `agv.movement.panel` | Movement panel | [AgvPage.vue](AgvPage.vue) |
-| `agv.owner.manual` | Select the AGV page owner | [AgvOwnership.vue](AgvOwnership.vue) |
-| `agv.owner.panel` | Current executor owner and Arm binding | [AgvOwnership.vue](AgvOwnership.vue) |
-| `agv.owner.release` | Release the current built-in owner | [AgvOwnership.vue](AgvOwnership.vue) |
+| `agv.owner.manual` | Select AGV page | [AgvOwnership.vue](AgvOwnership.vue) |
+| `agv.owner.panel` | Show which client has control and which client has Arm | [AgvOwnership.vue](AgvOwnership.vue) |
+| `agv.owner.release` | Release control of the AGV | [AgvOwnership.vue](AgvOwnership.vue) |
 | `agv.owner.robot` | Select robot control. | [AgvOwnership.vue](AgvOwnership.vue) |
 | `agv.owner.robot.release` | Release robot control. | [AgvOwnership.vue](AgvOwnership.vue) |
 | `agv.owner.takeback` | Review taking control back from the current module | [AgvOwnership.vue](AgvOwnership.vue) |
@@ -185,6 +191,7 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `agv.tabs.details` | Machine details and log tab | [AgvPage.vue](AgvPage.vue) |
 | `agv.tabs.speed` | Speed and settings tab | [AgvPage.vue](AgvPage.vue) |
 | `agv.tabs.stations` | Stations and move tab | [AgvPage.vue](AgvPage.vue) |
+| `agv.visit.info` | Show the last station visit number | [AgvPage.vue](AgvPage.vue) |
 | `config.tabs.boxes` | Open the Boxes tab | [App.vue](App.vue) |
 | `config.tabs.limits` | Open the Limits tab | [App.vue](App.vue) |
 | `config.tabs.list` | Select a Config tab | [App.vue](App.vue) |
@@ -200,6 +207,7 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `loop.continue` | Review the interrupted step | [AgvOwnership.vue](AgvOwnership.vue) |
 | `loop.force` | Show the force at the tool | [PickLoop.vue](PickLoop.vue) |
 | `loop.gripper` | Open or close the gripper. The arm does not move | [AgvOwnership.vue](AgvOwnership.vue) |
+| `loop.height` | Set the distance from the grip point to the bottom of the item | [PickLoop.vue](PickLoop.vue) |
 | `loop.input` | Loop setting | [PickLoop.vue](PickLoop.vue) |
 | `loop.item` | Select the item box in the gripper | [PickLoop.vue](PickLoop.vue) |
 | `loop.more` | Show the motion limits of the loop | [PickLoop.vue](PickLoop.vue) |
@@ -207,7 +215,7 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `loop.retry` | Read the projects again | [PickLoop.vue](PickLoop.vue) |
 | `loop.start` | Review the new loop | [AgvOwnership.vue](AgvOwnership.vue) |
 | `loop.transfers` | Number of transfers | [PickLoop.vue](PickLoop.vue) |
-| `loop.travel` | Move the arm to the travel pose | [AgvOwnership.vue](AgvOwnership.vue) |
+| `loop.travel` | Move to travel pose | [AgvOwnership.vue](AgvOwnership.vue) |
 | `nav.agv` | Open AGV commissioning | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
 | `nav.calibration` | Open Calibration | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
 | `nav.config` | Open the Config page | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
@@ -216,6 +224,7 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `nav.teaching` | Open Teaching | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
 | `operator.enroll` | Open browser key enrollment | [StopBar.vue](StopBar.vue) |
 | `operator.readonly` | Read-only operator mode notice | [StopBar.vue](StopBar.vue) |
+| `power.ur.info` | Show the UR10e mode and program state | [PowerCard.vue](PowerCard.vue) |
 | `safety.controls.open` | Open AGV controls on a narrow screen | [StopBar.vue](StopBar.vue) |
 | `safety.panel` | Urgent controls | [StopBar.vue](StopBar.vue) |
 | `safety.pause.release` | Release Pause: the AGV drives on | [Unblock.vue](Unblock.vue) |
@@ -230,6 +239,9 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `stage.hash` | Enter the project hash | [Stage.vue](Stage.vue) |
 | `stage.name` | Select a stage | [Stage.vue](Stage.vue) |
 | `stage.panel` | Show the IPC stages | [Stage.vue](Stage.vue) |
+| `stage.report` | Show the full job report | [Stage.vue](Stage.vue) |
+| `stage.result` | Show the stage result | [Stage.vue](Stage.vue) |
+| `stage.settings` | Show the saved project check value | [Stage.vue](Stage.vue) |
 | `stage.setup` | Confirm a Plan setup check | [Stage.vue](Stage.vue) |
 | `stage.start` | Start the stage | [Stage.vue](Stage.vue) |
 | `stage.station` | Select the station | [Stage.vue](Stage.vue) |

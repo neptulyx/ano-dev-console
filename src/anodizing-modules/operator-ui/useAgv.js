@@ -1,7 +1,7 @@
 import { computed, onMounted, onUnmounted, reactive, shallowRef, ref } from 'vue';
 import { request, requestError, simulationEnabled } from './api';
 import { commandNumber } from './commandNumber';
-import { guidance, learnedRange, refused, teachStations } from './agvFeedback';
+import { guidance, learnedRange, ownerLabel, pauseAdvice, refused, teachStations } from './agvFeedback';
 import { DEVICE_STOP, REHOME, suspendAwareClock } from '../app/anodizing_web/agv_assets/indicators.mjs';
 import {
   badFrame, connectionKey, emptyJournal, eventText, faultText, isoNow, journalKey,
@@ -13,8 +13,9 @@ const initialState = { connection_id: 0, sequence: -1, results: {}, log: [] };
 const pendingWait = 'Wait for the current request.';
 const connectionChanged = 'Connection changed. Check the AGV before trying again.';
 
+export const CHOOSE_OWNER = 'No page has control. Press Select AGV page or Select robot control.';
 export const PAUSED_ARM = 'Pause active. Select the AGV page and verify the remembered target before arming.';
-export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnly) {
+export function useAgv(isAgv, pickRoute, operatorReadOnly) {
   const state = shallowRef(initialState);
   const capability = shallowRef(null);
   const report = shallowRef(null);
@@ -66,9 +67,9 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     state.value.status_age_s + Math.max(0, clock.value - snapshotRequestedAt) / 1000);
   const sampleElapsed = computed(() => Math.max(0, clock.value - snapshotRequestedAt) / 1000);
   const manualTravel = computed(() => state.value.executor_link &&
-    Number.isFinite(state.value.executor_health?.manual_travel_until));
+    (state.value.executor_health?.manual_travel_unlimited === true || Number.isFinite(state.value.executor_health?.manual_travel_until)));
   const isolatedTrack = computed(() => manualTravel.value && state.value.executor_health.manual_travel_isolated_track === true &&
-    (performance.timeOrigin + clock.value) / 1000 < state.value.executor_health.manual_travel_until);
+    (state.value.executor_health.manual_travel_unlimited || (performance.timeOrigin + clock.value) / 1000 < state.value.executor_health.manual_travel_until));
   const supervisedRange = computed(() => manualTravel.value ||
     (state.value.executor_link && state.value.executor_health?.simulated === false));
   // One late reply must not lock the page while the AGV stands idle. The IPC needs a report under 3 s before each motion.
@@ -91,15 +92,15 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
   function staleReason() {
     const elapsed = age.value == null ? 'There is no current status reading.' :
       `The last status reading is ${seconds(age.value)} seconds old.`;
-    return `${elapsed} Press Query status, or check the link if no reply arrives.`;
+    return `${elapsed} Select Connection. Press Query status. If the AGV does not reply, check the link.`;
   }
   function faultReason(report) {
     if (report.fault_code !== 0) {
-      return `${report.fault_code == null ? 'The fault reading is unavailable.' : faultText(report) + '.'} Check the AGV, clear the fault when safe, then press Query status.`;
+      return `${report.fault_code == null ? 'The fault reading is unavailable.' : faultText(report) + '.'} Check the AGV. Clear the fault when safe. Select Connection. Press Query status.`;
     }
     if (report.obstacle_stop !== false) {
       const reason = report.obstacle_stop ? 'The AGV reports an obstacle stop.' : 'The obstacle-stop reading is unavailable.';
-      return `${reason} Check the track, clear it when safe, then press Query status.`;
+      return `${reason} Stay clear. Check the track. The AGV can move when the track is clear.`;
     }
     return '';
   }
@@ -170,15 +171,16 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     : ''));
   const alarms = computed(() => [
     [managedLink.value ? state.value.executor_reachable && state.value.wired_link_down !== undefined && wiredLinkDown.value &&
-      'AGV link down. The IPC is retrying. Use the e-stop if needed.' :
+      (connectionLabel.value === 'AGV link: Late' ? 'The AGV report is late. The IPC is trying again. Use the e-stop if necessary.' :
+        'AGV link down. The IPC is trying again. Use the e-stop if necessary.') :
       stale.value && 'Link stale. The AGV may still be moving. Use its e-stop if needed. Check the radio before moving again.', 'failed'],
     [serviceError.value || blockText('error'), 'failed'],
     [state.value.connected && state.value.status?.fault_code && faultText(state.value.status) +
       '. Check the machine and consult the manual before moving.', 'failed'],
     [state.value.connected && state.value.status?.obstacle_stop === true &&
-      'Obstacle stop active. Check the track and clear it when safe.', 'serious'],
+      'Obstacle on the track. The AGV waits. Stay clear. The AGV can move again.', 'serious'],
   ].filter(([text]) => text).map(([text, tone]) => ({ text, tone })));
-  const operatorKeyReason = computed(() => operatorReadOnly?.value ? 'Enroll this browser to use operator controls.' : '');
+  const operatorKeyReason = computed(() => operatorReadOnly?.value ? 'Select Sign in to use the controls.' : '');
   const connectionLocked = computed(() => operatorKeyReason.value || (busy.value ? pendingWait :
     state.value.connected ? 'Disconnect to change link settings.' : ''));
   const connectReason = computed(() => {
@@ -192,7 +194,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     if (form.mode === 'serial' || form.mode === 'wired') {
       if (!capability.value.serial_available) return 'Serial support is unavailable. Open AGV test in the serial app environment.';
       if (form.mode === 'wired' && !capability.value.wired_port) return 'Configure a wired port on the service.';
-      if (form.mode === 'serial' && !form.port) return 'Select a serial port. Reseat the USB plug and refresh ports if needed.';
+      if (form.mode === 'serial' && !form.port) return 'Select a serial port. If the list is empty, check the USB plug. Press Refresh ports.';
     } else if (!Number.isFinite(commandNumber(form.stations, 0, 255))) {
       return 'Enter a simulator station count from 0 to 255.';
     }
@@ -203,7 +205,8 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     const remaining = Math.min(s.arm_confirmation_remaining_s ?? Infinity, s.module_attestation?.remaining_s ?? Infinity);
     return Number.isFinite(remaining) ? Math.max(0, remaining - sampleElapsed.value) : null;
   });
-  const moduleAttestationExpired = computed(() => state.value.module_attestation_expired || armConfirmationRemaining.value === 0);
+  const moduleAttestationExpired = computed(() => state.value.module_attestation_expired ||
+    (!state.value.list_running && armConfirmationRemaining.value === 0));
   const armed = computed(() => {
     const s = state.value;
     if (!s.armed) return false;
@@ -227,15 +230,15 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     if (busy.value || resetPending) return pendingWait;
     if (armed.value) return executorReadOnlyReason.value;
     if (state.value.executor_link) {
-      if (state.value.position_lost) return managedLink.value ? 'Follow the homing steps on the IPC status screen.' : REHOME;
+      if (state.value.position_lost) return managedLink.value ? 'Follow the steps for station 1 on the IPC screen.' : REHOME;
       if (state.value.stop_unconfirmed || state.value.executor_stop?.confirmed === false) {
         return 'Stop unconfirmed. Press Unblock first.';
       }
       if (executorReadOnlyReason.value) return executorReadOnlyReason.value;
       if (state.value.executor_staff_stop_ready === false) {
-        return blockText('motion_block') || 'Managed travel requires a working staffed Stop approval key.';
+        return blockText('motion_block') || 'The IPC cannot approve a Stop. Check the key for Stop approval on the IPC.';
       }
-      if (state.value.job_gateway && !state.value.owner) return 'Choose a job owner before arming.';
+      if (state.value.job_gateway && !state.value.owner) return CHOOSE_OWNER;
       if (state.value.programme_motion_block && !state.value.calibration_awaiting_arm) return blockText('programme_motion_block');
       if (state.value.operator_check) return blockText('operator_check', state.value.operator_check.reason);
       if (state.value.recovery_required) return blockText('motion_block') || 'A previous operation needs a physical check. Complete Operator check before arming.';
@@ -382,7 +385,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
         return { text: 'Stop is unconfirmed. Use the physical e-stops if necessary.', tone: 'failed' };
       if (!report && !state.value.stop_unconfirmed) return item?.direct ?? null;
       const receipt = report?.received ? 'Stop received' : 'Stop receipt unconfirmed';
-      const halt = report?.halt_attempted ? 'Halt attempted' : 'Halt attempt unconfirmed';
+      const halt = report?.halt_attempted ? 'IPC tried to stop motion' : 'No report of a Stop attempt';
       const outcome = report?.confirmed ? 'Stopped status confirmed' : 'Stop unconfirmed';
       return { text: [receipt, halt, outcome].join(' · '), tone: report?.confirmed ? 'done' : 'failed' };
     }
@@ -419,6 +422,8 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     const stationStart = body.command === 'call_station';
     if (stationStart) stationStarting.value = true;
     const haltAtRequest = haltRevision.value;
+    // An Arm refusal applies to the owner and Stop record at the time of the request.
+    const armContext = body.action === 'arm' && body.armed ? receiptContext(state.value) : undefined;
     const generation = state.value.connection_id;
     const instance = state.value.console_instance;
     if ((state.value.executor_link || stop) && body.command !== 'query_status') {
@@ -477,7 +482,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
             'The link closed. Inspect the connection before trying again.',
           reconnect_stop: current.stop_unconfirmed ? 'Checking for fresh Stop confirmation.' : 'Stop confirmed.',
           disconnect: current.connected ? 'The link changed. Inspect the connection.' : 'Disconnected.',
-          arm: state.value.armed !== false && !freshReport.value ? 'Arm state unknown' : armed.value ? (next.executor_link && next.motion_block ? 'Armed · commissioning' : 'Armed. Movement controls are enabled.') : 'Disarmed.',
+          arm: state.value.armed !== false && !freshReport.value ? 'Arm state unknown' : armed.value ? (next.executor_link && next.motion_block ? 'Armed. Check the lock before a move.' : 'Armed. Stay clear.') : 'Disarmed.',
           silence: current.silent ? 'Silent link simulation on.' : 'Silent link simulation off.',
           claim_owner: 'Job ownership updated.',
           take_back_control: 'Control taken back. Select a job owner when ready.',
@@ -531,7 +536,8 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
         })[body.action] ?? 'AGV action';
       const text = refused(action, error, requestError(error, state.value.connected));
       if (!error.status || error.status === 403) setServiceError(text);
-      if (outcomes.get(id) === pending) outcomes.set(id, { stopId: pending.stopId, direct: { text, tone: 'failed' } });
+      const stopId = body.action === 'staff_stop' ? body.stop_id : pending.stopId;
+      if (outcomes.get(id) === pending) outcomes.set(id, { stopId, context: armContext, direct: { text, tone: 'failed' } });
       journal.value.log.push({ timestamp: isoNow(), direction: 'Page', hex: '', decode: { error: error.message } });
       lastPoll = -Infinity;
     } finally {
@@ -546,7 +552,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     if (name === 'call_station' && state.value.halt_pending) return 'Wait for the AGV Stop to finish.';
     if (name === 'resume') return 'Use Call station N for supervised wired travel.';
     if (name === 'set_speed' && (!state.value.executor_link || !state.value.executor_health?.wired_speed_cap_m_h)) {
-      return 'Setting speed requires the IPC job gateway.';
+      return 'This link cannot set the speed. Check the IPC link in Connection.';
     }
     if (name === 'call_station' && freshReport.value?.command_stop === true) return DEVICE_STOP;
     if (state.value.executor_link) {
@@ -554,7 +560,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
       if (['read_speed', 'set_speed'].includes(name) && state.value.executor_health?.wired_speed_cap_m_h) {
         const s = state.value;
         if (!s.connected || age.value == null || age.value >= (s.feedback_active_limit_s ?? 3) || !freshReport.value) {
-          return 'Wait for fresh wired AGV feedback.';
+          return 'Wait for a new AGV report. Check the cable if the report is late.';
         }
         if (s.stop_unconfirmed || s.executor_stop?.confirmed === false) {
           return 'Finish the pending Stop first.';
@@ -565,10 +571,10 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
         }
         if (name === 'read_speed') return '';
         if (!Number.isInteger(value) || value < 500 || value > s.executor_health.wired_speed_cap_m_h) {
-          return 'Enter a whole number from 500 to 1,500 m/h.';
+          return `Enter a whole number from 500 to ${s.executor_health.wired_speed_cap_m_h} m/h.`;
         }
-        if (s.owner !== 'agv-page') return 'Select the AGV page as job owner before setting speed.';
-        if (s.module_arm_enrolled === false) return 'Enroll this browser before confirming a speed change.';
+        if (s.owner !== 'agv-page') return 'The AGV page needs control. Press Select AGV page.';
+        if (s.module_arm_enrolled === false) return 'Select Sign in before you change the speed.';
         if (s.recovery_required || s.operator_check || s.manual_visit || s.raw_review_pending) {
           return 'Finish the pending review before setting speed.';
         }
@@ -580,15 +586,22 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
         if (report.fault_code !== 0 || report.obstacle_stop !== false) return faultReason(report);
         return '';
       }
-      if (!['query_status', 'call_station'].includes(name)) return 'This control is unavailable on the executor link.';
+      if (!['query_status', 'call_station'].includes(name)) return 'The IPC does not support this control. Check Connection.';
       if (name === 'call_station') {
         if (state.value.job_gateway && state.value.armed_for !== 'agv-page') {
-          const owner = state.value.armed_for ? `Armed for ${state.value.armed_for}.` : 'The AGV is disarmed.';
-          return `${owner} Select the AGV page as job owner and Arm when the AGV is safely stopped.`;
+          if (state.value.stop_unconfirmed || state.value.executor_stop?.confirmed === false) return 'Stop unconfirmed. Check the Stop record.';
+          if (freshReport.value?.paused && !freshReport.value.station_arrival) {
+            return pauseAdvice({ state: state.value, freshReport: freshReport.value, serviceError: serviceError.value });
+          }
+          if (state.value.armed_for) return `Armed for ${ownerLabel(state.value.armed_for)}. Check that the AGV has stopped. Press Disarm.`;
+          if (state.value.owner === 'dev-console-robot' && state.value.dev_mode !== true) return 'The Dev console has robot control. Press Release robot control.';
+          const select = state.value.owner === 'agv-page' || state.value.dev_mode === true ? '' : 'Press Select AGV page. ';
+          return `The AGV is disarmed. ${select}Check that the AGV has stopped. Switch on Arm.`;
         }
-        if (manualTravel.value && Date.now() / 1000 >= state.value.executor_health.manual_travel_until) {
+        if (manualTravel.value && !state.value.executor_health.manual_travel_unlimited &&
+            Date.now() / 1000 >= state.value.executor_health.manual_travel_until) {
           const when = new Date(state.value.executor_health.manual_travel_until * 1000).toLocaleTimeString();
-          return `The manual travel window ended at ${when} (local time). Ask the supervisor to review it.`;
+          return `Manual travel ended at ${when} (local time). Check the travel period on the IPC.`;
         }
         if (state.value.programme_motion_block) return blockText('programme_motion_block');
         if (state.value.stop_unconfirmed || state.value.executor_stop?.confirmed === false) {
@@ -610,7 +623,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     if (state.value.motion_block) return blockText('motion_block');
     if (stale.value || !freshReport.value) return staleReason();
     if (state.value.executor_link && serviceError.value) return serviceError.value;
-    if (!armed.value) return 'The AGV is disarmed. Verify it is safely stopped before arming.';
+    if (!armed.value) return 'The AGV is disarmed. Check that the AGV has stopped. Switch on Arm.';
     const { mode, fault_code: fault, obstacle_stop: obstacle } = freshReport.value;
     if (![0, 2].includes(mode)) return 'Select standard or station-call mode in the XBOT app first.';
     if (fault || obstacle) return faultReason(freshReport.value);
@@ -647,16 +660,12 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
       if (commands.value.get(name)?.motion) body.stop_generation = state.value.stop_generation;
       return post(body, id, viaEsc);
     }
-    if (viaEsc) {
-      latest.value = id;
-      outcomes.set(id, { direct: { text: why, tone: 'waiting' } });
-    }
   }
 
   function escape(event) {
     if (event.key !== 'Escape') return;
     event.preventDefault();
-    if (!event.repeat && !alternateStop?.()) void send('stop', 'stop', null, true);
+    if (!event.repeat) void send('stop', 'stop', null, true);
   }
 
   function playAlarm() {
@@ -706,7 +715,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
   }
 
   async function refreshState() {
-    if (statePoll || clock.value - lastStatePoll < (isScene?.value ? 190 : 990)) return;
+    if (statePoll || clock.value - lastStatePoll < 990) return;
     statePoll = true;
     lastStatePoll = clock.value;
     const requestedAt = now();
@@ -843,6 +852,7 @@ export function useAgv(isAgv, isScene, alternateStop, pickRoute, operatorReadOnl
     variables: computed(() => [...(report.value?.variables.values() ?? [])]),
     variable: name => variableInfo('agv.' + name)?.value ?? null,
     session, journal, recordNote, sound, serviceError,
+    currentFeedbackId: latest,
     currentFeedback: computed(() => {
       const outcome = feedback(latest.value);
       return latest.value === 'connect' && state.value.connected && outcome?.tone === 'done' ? null : outcome;
