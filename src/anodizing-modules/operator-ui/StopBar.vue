@@ -233,7 +233,7 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
     </div>
     <div v-show="statusOpen" id="agv-status-details" class="status-details px-1 text-sm text-muted-color">
       <AgvIndicators v-if="!narrow && agvPage && agv.state.executor_link" :agv="agv" />
-      <p v-if="agv.state.executor_link" :title="agv.state.last_auto_confirm && `Last automatic confirmation · ${agv.state.last_auto_confirm.generation} · ${agv.state.last_auto_confirm.cause}`">Stop auto-confirm · {{ agv.serviceError || !agv.state.executor_reachable ||
+      <p v-if="agv.state.executor_link" :title="agv.state.last_auto_confirm && `Last automatic confirmation · ${agv.state.last_auto_confirm.generation} · ${agv.state.last_auto_confirm.code?.startsWith('dev_') ? stopReason(agv.state.last_auto_confirm) : agv.state.last_auto_confirm.cause}`">Stop auto-confirm · {{ agv.serviceError || !agv.state.executor_reachable ||
         typeof agv.state.stop_auto_confirm !== 'boolean' ? 'Unknown' : agv.state.stop_auto_confirm ? 'ON' : 'OFF' }}</p>
       <p v-if="!stopUnconfirmed && agv.state.executor_stop?.stop_proof === 'staffed' &&
         agv.state.executor_stop.confirmed === true">{{ agv.state.executor_stop.operator === 'IPC automatic' ? 'The IPC confirmed the last Stop automatically.' : 'Staff confirmed the last Stop.' }}</p>

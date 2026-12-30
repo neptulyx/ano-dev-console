@@ -175,6 +175,7 @@ The station proxy supplies project data only for this loop. It cannot start moti
    A positive value lets PICK slow down before the final approach and PLACE speed up after the first lift without stopping.
    The arm can start turning towards the travel pose before it reaches the top. It still stops above the item before descent and at every gripper step.
    The IPC reduces the radius for short moves and tank clearance. If the corner check fails or is still busy, the arm stops at the top before turning.
+   The IPC checks the descent during alignment. A change in the start position can cause a new check.
    Force mode keeps the separate start for the last descent. The lift can still use smooth moves.
    To find the slot by touch, open **More settings**. Select **Force mode on the last descent**.
    Set **Contact force (N)** to 10 to 60. The default is 20.
@@ -188,6 +189,7 @@ The station proxy supplies project data only for this loop. It cannot start moti
    Your Arm approval covers all PLC permits for the job. After success the IPC disarms.
    In Dev mode the page switch stays on for its 10 minutes. While it is on, **Start** can run another job.
    A Stop or interruption clears the Arm switch. **Continue** needs a new approval.
+   Before a force search, the IPC checks the path to the depth limit with and without the item.
    In force mode, the arm stops briefly 20 mm above the taught height. It then moves down at up to 10 mm/s.
    The result shows **contact** or **limit** and the height from the taught point.
    A minus sign means below the point. Both results start the usual gripper step.
@@ -215,6 +217,10 @@ If control changes, check the new name in **Control and Arm**.
 Use **Disarm** to remove approval. Use **Stop** to stop a job.
 With Dev mode off, check the plan in the right column. Enter your name.
 Press **Confirm and Arm** to start the work shown. Press **Cancel** to return to the setup.
+Read the cause below **Stop**. **Operator Stop** means a person requested Stop.
+If the console sends Stop by itself, it gives the reason.
+For example, “No Arm reply from the IPC in 5 s. The Dev console sent Stop.”
+The same reason appears in **Locks** on the IPC and in the IPC Stop log.
 **Stop auto-confirm** shows the IPC setting. The last automatic confirmation can refer to an earlier Stop.
 Wait for confirmation of the current Stop. Complete any check that the IPC requires.
 To save the pose, open **Config**. Select **Travel pose** and **Overview**.
@@ -479,6 +485,11 @@ If Pause continues, follow the restart instructions on the IPC.
 Complete any required job review in the console. Follow the numbered steps on the IPC.
 After the search, hold **Confirm station 1** for 1 second on the IPC only if you saw the AGV stop there.
 In Dev mode, you can [confirm station 1 without a search](#confirm-station-1-without-a-search) if the IPC permits it.
+
+Station 17 on the double strip is a known AGV fault. It can occur after a search starts between stations 1 and 2.
+On the IPC, open **Power**. Hold **Shut down IPC**. When the IPC is off, switch the AGV off and on.
+If the AGV is on the double strip after restart, you can confirm station 1 without a search.
+Otherwise, put the AGV between stations 2 and 3. Start the search again.
 
 ## AGV status and battery history
 

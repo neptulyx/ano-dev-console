@@ -905,7 +905,7 @@ def test_late_submit(tmp_path):
     link.stop.assert_not_called()
 
 
-@pytest.mark.parametrize('fault, stops', [(ValueError('The item is too long.'), 0), (OSError('Lost reply'), 1), (None, 1)])
+@pytest.mark.parametrize('fault, stops', [(ValueError('The item is too long.'), 0), (OSError('Lost reply'), 1), (TimeoutError(), 1), (None, 1)])
 def test_only_a_doubtful_arm_reply_makes_a_stop(tmp_path, fault, stops):
     from unittest.mock import Mock
     link = Mock(loop_path=tmp_path / 'loop.json')
@@ -915,6 +915,8 @@ def test_only_a_doubtful_arm_reply_makes_a_stop(tmp_path, fault, stops):
     with pytest.raises(ValueError):
         ExecutorLink._start_loop(link, {'stop_generation': 1}, {'job_id': 'fixture01', 'params': {'transfers': 2}}, {'lease_id': 'fixture'})
     assert link.stop.call_count == stops
+    if stops:
+        link.stop.assert_called_once_with(trigger_code='dev_arm_timeout' if isinstance(fault, TimeoutError) else 'dev_arm_reply')
 
 
 @pytest.mark.parametrize('pose,step', [('travel', 'place'), ('open', 'pick'), ('close', 'pick'), ('open', 'place')])
@@ -1061,3 +1063,36 @@ def test_restarted_console_recovers_its_idle_robot_lease_for_agv():
         (link.robot_client.request, 'claim', {}),
         (link.robot_client.request, 'release', dict(lease_id='ours')),
         (link.client, 'claim', dict(boot='boot', session='console', stop_generation=4))]
+
+
+@pytest.mark.parametrize('failure', ['dev_job_save', 'dev_job_reply', 'dev_teaching_lost'])
+def test_automatic_stop_cause(tmp_path, failure):
+    from threading import Lock
+    from unittest.mock import Mock
+    link = Mock(lock=Lock(), teacher_lock=Lock(), loop_path=tmp_path / 'loop.json')
+    if failure == 'dev_teaching_lost':
+        link.teacher_supervision = dict(deadline=0, job_id='fixture')
+        link.closing.is_set.return_value = False
+        ExecutorLink._watch_teacher(link, link.teacher_supervision)
+        link.stop.assert_called_once_with({'job_id': 'fixture'}, trigger_code=failure)
+        return
+    if failure == 'dev_job_save':
+        link.loop_path = tmp_path / 'missing' / 'file'
+    link.robot_lease = lease = {'lease_id': 'fixture'}
+    link.request.side_effect = [{}, TimeoutError()]
+    link.robot_job_snapshot.side_effect = OSError()
+    link._apply.return_value = dict(armed=True, armed_for=ROBOT_OWNER, stop_generation=1, module_attestation=True)
+    with pytest.raises(OSError):
+        ExecutorLink._start_loop(link, {'stop_generation': 1}, {'job_id': 'fixture01', 'params': {}}, lease)
+    link.stop.assert_called_once_with(trigger_code=failure)
+
+
+def test_teacher_hidden_stop():
+    from unittest.mock import Mock
+    from anodizing_web.gateway_adapter import GatewayAdapter
+    link, offline = Mock(), Mock()
+    offline.owner.jobs = {}
+    link.stop.return_value = dict(received=True, confirmed=True)
+    body = dict(job_id='fixture', action='stop', supervision_lost=True)
+    GatewayAdapter(link, offline).stop('/api/teacher-control', body)
+    link.stop.assert_called_once_with(body, trigger_code='dev_teaching_lost')

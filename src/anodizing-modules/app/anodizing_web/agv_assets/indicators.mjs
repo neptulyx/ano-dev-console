@@ -159,6 +159,15 @@ export function obstacleReported(report) {
   return report?.obstacle_stop === true || report?.obstacle_input === 1 || report?.laser_blocked === true;
 }
 
+const DEV_REASON = {
+  dev_arm_timeout: 'No Arm reply from the IPC in 5 s.',
+  dev_arm_reply: 'The Dev console could not verify the Arm reply.',
+  dev_job_save: 'The Dev console could not save the job.',
+  dev_job_reply: 'The Dev console could not verify the job reply.',
+  dev_teaching_lost: 'Teaching supervision ended.',
+  evidence_failure: 'The Dev console could not verify the records.',
+  operator_check: 'The IPC did not confirm the hold.',
+};
 const STOP_REASON = {
   ur_emergency_stop: 'UR10e emergency stop', ur_protective_stop: 'UR10e protective stop',
   ur_feedback_lost: 'UR10e safety feedback lost',
@@ -209,6 +218,8 @@ export function manualMoveText(move) {
 }
 
 export function stopReason(trigger) {
+  if (Object.hasOwn(DEV_REASON, trigger?.code) && (trigger.client === 'agv-page' || trigger.code.startsWith('dev_')))
+    return DEV_REASON[trigger.code] + ' The Dev console sent Stop.';
   const reason = Object.hasOwn(STOP_REASON, trigger?.code) ? STOP_REASON[trigger.code] : null;
   if (!reason) return '';
   const client = typeof trigger.client === 'string' ? ' · ' + controllerName(trigger.client) : '';

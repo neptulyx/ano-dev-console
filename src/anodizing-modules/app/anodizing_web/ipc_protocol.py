@@ -10,7 +10,8 @@ from .calibration_package import jobs
 ID = jobs.ID
 
 
-CONTROLLER_STOP_CODES = ('evidence_failure', 'operator_check', 'programme_stop')
+DEV_STOPS = ('dev_arm_timeout', 'dev_arm_reply', 'dev_job_save', 'dev_job_reply', 'dev_teaching_lost')
+CONTROLLER_STOP_CODES = ('evidence_failure', 'operator_check', 'programme_stop', *DEV_STOPS)
 
 
 TOOL_JOBS = {'robot_mcu': 'mcu', 'robot_tool_power': 'tool_power'}

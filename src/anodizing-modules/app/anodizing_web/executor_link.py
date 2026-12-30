@@ -840,7 +840,7 @@ class ExecutorLink:
                 timer.start()
                 return
             supervision['stop_started'] = True
-        self.stop({'job_id': supervision['job_id']})
+        self.stop({'job_id': supervision['job_id']}, trigger_code='dev_teaching_lost')
 
     def _finish_teacher_supervision(self, job):
         if job['state'] in ('done', 'failed', 'refused', 'stopped', 'interrupted'):
@@ -2215,7 +2215,7 @@ class ExecutorLink:
             # A plain ValueError without a status is a clear refusal: nothing is armed.
             # After any other fault, Stop also invalidates a delayed Arm request for this generation.
             if type(exc) is not ValueError or status is not None:
-                self.stop()
+                self.stop(trigger_code='dev_arm_timeout' if isinstance(exc, TimeoutError) else 'dev_arm_reply')
             if isinstance(exc, OSError):
                 raise ValueError(self.line_link.failure_message()) from exc
             raise
@@ -2231,7 +2231,7 @@ class ExecutorLink:
             try:
                 atomic_json(self.loop_path, saved, sync_directory=True)
             except Exception:
-                self.stop()
+                self.stop(trigger_code='dev_job_save')
                 raise
         with self.lock:
             if not keep_loop:
@@ -2248,7 +2248,7 @@ class ExecutorLink:
                 _validate_job_evidence(job)
                 _validate_reply_identity('submit', payload, job)
             except Exception:
-                self.stop()
+                self.stop(trigger_code='dev_job_reply')
                 with self.lock:
                     if self.loop_run is run and run['job'] is None:
                         self.loop_run = previous

@@ -66,7 +66,8 @@ class GatewayAdapter:
         return self.motion(path, body)
 
     def stop(self, path, body):
-        report = self.link.stop(body)
+        lost = path == '/api/teacher-control' and body.get('supervision_lost') is True
+        report = self.link.stop(body, trigger_code='dev_teaching_lost') if lost else self.link.stop(body)
         if body.get('job_id') in self.offline.owner.jobs:
             self.offline.stop(path, body)
         if report.get('received') is not True:
