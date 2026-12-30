@@ -28,8 +28,9 @@ const stopId = () => agv.state.executor_stop?.stop_id;
 // A refusal describes one Stop or one Pause. The next report can replace either one.
 watch([stopId, () => Boolean(open.value.length), sending, target], () => { message.value = ''; });
 async function reset(id, stop = stopId()) {
-  const ticket = agv.state.staff_stop_ticket;  // A retry must not confirm a new Stop.
-  const until = Date.now() + 8000;  // The IPC can be busy between two AGV reports.
+  let ticket = agv.state.staff_stop_ticket;  // A retry must not confirm a new Stop.
+  const last = Date.now() + 60000;
+  let until = Date.now() + 8000;  // The IPC can be busy between two AGV reports.
   for (;;) {
     const nonce = agv.state.dev_holds?.nonce;
     try {
@@ -43,6 +44,9 @@ async function reset(id, stop = stopId()) {
     }
     for (let i = 0; i < 6 && agv.state.dev_holds?.nonce === nonce; i++) { await wait(200); await agv.refreshPorts(); }
     if (!find(id)?.reset || stopId() && stopId() !== stop) return;
+    // The IPC issues the ticket and accepts it only after its own work on this Stop.
+    if (!ticket && agv.state.staff_stop_ticket?.stop_id === stop) ticket = agv.state.staff_stop_ticket;
+    if (find('halt')) until = Math.min(last, Date.now() + 8000);
   }
 }
 async function run(work) {

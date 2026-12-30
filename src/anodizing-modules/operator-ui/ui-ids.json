@@ -280,33 +280,8 @@
     "component": "AgvPage.vue"
   },
   {
-    "id": "agv.check.abort",
-    "description": "End the station visit or confirm a safe hold after physically checking",
-    "component": "AgvPage.vue"
-  },
-  {
-    "id": "agv.check.back",
-    "description": "Return to the location choices without ending the visit",
-    "component": "AgvPage.vue"
-  },
-  {
-    "id": "agv.check.location",
-    "description": "Review the location supported by the fresh AGV feedback",
-    "component": "AgvPage.vue"
-  },
-  {
     "id": "agv.check.panel",
     "description": "Review an uncertain station visit",
-    "component": "AgvPage.vue"
-  },
-  {
-    "id": "agv.check.review",
-    "description": "Review the physical observation before ending the visit",
-    "component": "AgvPage.vue"
-  },
-  {
-    "id": "agv.check.success",
-    "description": "Completed physical check and pause guidance",
     "component": "AgvPage.vue"
   },
   {
@@ -873,11 +848,6 @@
     "id": "agv.stop.clear",
     "description": "Clear a confirmed IPC Stop in dev mode",
     "component": "AgvOwnership.vue"
-  },
-  {
-    "id": "agv.stop.staff",
-    "description": "Review a visually observed AGV Stop",
-    "component": "AgvPage.vue"
   },
   {
     "id": "agv.tabs.connection",

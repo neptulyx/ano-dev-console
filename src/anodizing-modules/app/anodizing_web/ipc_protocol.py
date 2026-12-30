@@ -39,6 +39,7 @@ STOP_TRIGGER_CODES = {
     'no_acknowledgement', 'travel_gate', 'low_battery', 'wire_write_failed',
     'executor_restart', 'travel_window_expired', 'pose_evidence_lost', 'tank_evidence_lost',
     'position_lost', 'agv_external_stop', 'agv_did_not_start',
+    'ur_emergency_stop', 'ur_protective_stop', 'ur_feedback_lost',
     *CONTROLLER_STOP_CODES,
 }
 

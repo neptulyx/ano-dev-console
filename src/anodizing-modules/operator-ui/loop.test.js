@@ -30,6 +30,7 @@ it('shows the interrupted job after reload and binds Continue to the saved param
   await flushPromises();
   await button().trigger('click');
   expect(wrapper.get('[data-ui="agv.arm.attestation"]').text()).toContain('Final approach 50 mm');
+  expect(wrapper.get('[data-ui="agv.arm.attestation"]').text()).not.toContain('Smooth moves');
   expect(wrapper.get('[data-ui="agv.arm.attestation"]').text()).toContain('23 N');
   await wrapper.get('#module-arm-operator').setValue('operator');
   await wrapper.get('[data-ui="agv.arm.confirm"]').trigger('click');
@@ -98,8 +99,8 @@ it('uses the tool box and the AGV boxes that the operator selects', async () => 
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   const row = (name, more) => ({ name, path: `/data/collision/${name}.json`, usable: true, obstacles_count: 2, part: 'tool', ...more });
   const rows = [row('gripper'), row('other', { path: '/data/collision/agv/other.json', part: 'agv' })];
-  const both = row('gripper+other', { parts: ['gripper', 'other'], attached: [{ name: 'tool', size_mm: [390, 80, 100] },
-    { name: 'item_test', size_mm: [100, 50, 60] }, { name: 'item_production', size_mm: [390, 80, 600] }] });
+  const both = row('gripper+other', { parts: ['gripper', 'other'], attached: [{ name: 'tool', weight_kg: 2, size_mm: [390, 80, 100] },
+    { name: 'item_test', weight_kg: 1.5, size_mm: [100, 50, 60] }, { name: 'item_production', height_mm: 0, size_mm: [390, 80, 600] }] });
   const sent = [], usual = request.getMockImplementation();
   let list = rows;
   request.mockImplementation(async (path, body) => {
@@ -121,9 +122,12 @@ it('uses the tool box and the AGV boxes that the operator selects', async () => 
   expect(draft.scene).toBe(both.path);
   expect(['tool', 'agv'].map(name => w.get(`[data-ui="boxes.${name}"]`).text())).toEqual(['gripper', 'other · 2 boxes']);
   expect(w.get('[data-ui="loop.item"]').text()).toBe('All item boxes');
+  expect(w.text()).toContain('Tool 2 kg · Heaviest rack 1.5 kg');
   w.getComponent('[data-ui="loop.item"]').vm.$emit('update:modelValue', 'item_production');
   await flushPromises();
   expect(w.get('[data-ui="loop.item"]').text()).toBe('Production · 390 × 80 mm');
+  expect(w.text()).toContain('No rack weight · Tool only');
+  expect(w.get('[data-ui="loop.height"]').element.value).toBe('0');
   expect(w.get('[data-ui="loop.force"]').text()).toContain('Force 6 N, highest 40 N');
   request.mockImplementation(usual);
   w.unmount();
@@ -269,6 +273,26 @@ it('selects robot control and starts with Arm and one Start press in Dev mode', 
   expect(JSON.parse(localStorage.getItem('ano-loop-setup'))).toMatchObject({ A: 'A', transfers: '1', verticalSpeed: '10', itemSpeed: '10', jointSpeed: 3 });
 });
 
+it('starts the fast speed with an item at the saved fast speed, then keeps its own value', async () => {
+  localStorage.setItem('ano-loop-setup', JSON.stringify({ fastSpeed: '60' }));
+  const agv = reactive({ state: { job_gateway: true, loop_available: true, module_arm_enrolled: true },
+    freshReport: { stopped: true, actual_speed_m_h: 0 }, armReason: '', feedback: vi.fn(), post: vi.fn() });
+  let wrapper;
+  const field = async () => {
+    wrapper = mount(PickLoop, { props: { agv }, global: { plugins: [OpenVue] } });
+    await flushPromises();
+    await wrapper.get('[data-ui="loop.more"]').trigger('click');
+    return wrapper.get('[data-ui="loop.input"][data-ui-key="fastItemSpeed"]');
+  };
+  const first = await field();
+  expect(first.element.value).toBe('60');
+  await first.setValue('40');
+  wrapper.unmount();
+  expect((await field()).element.value).toBe('40');
+  expect(wrapper.get('[data-ui="loop.input"][data-ui-key="fastSpeed"]').element.value).toBe('60');
+  wrapper.unmount();
+});
+
 it.each([true, false])('keeps page Arm for the next Start only in Dev mode (%s)', async dev => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   localStorage.setItem('ano-loop-setup', JSON.stringify({ A: 'A', B: 'B', scene: 'scene.json', transfers: '1' }));
@@ -361,17 +385,21 @@ it('picks and places back at one tank with one project', async () => {
   expect(wrapper.get(force).element.value).toBe('20');
   expect(wrapper.get(depth).element.value).toBe('5');
   await wrapper.get(force).setValue('26');
+  const blend = wrapper.get('[data-ui-key="blend"]');
+  expect(blend.element.value).toBe('0');
+  await blend.setValue('20');
   await wrapper.get(depth).setValue('6');
   await wrapper.get('[data-ui-key="finalApproach"]').setValue('50');
   await wrapper.get('[data-ui="loop.more"]').trigger('click');
   expect(wrapper.text()).toContain('Force mode is on.');
   expect(JSON.parse(localStorage.getItem('ano-loop-setup')).finalApproach).toBe('50');
   await wrapper.get('[data-ui="loop.start"]').trigger('click');
+  expect(wrapper.get('[data-ui="agv.arm.attestation"]').text()).toContain('Smooth moves 20 mm');
   await wrapper.get('#module-arm-operator').setValue('operator');
   await wrapper.get('[data-ui="agv.arm.confirm"]').trigger('click');
   expect(agv.post.mock.calls.at(-1)[0].module_attestation.loop.params).toMatchObject({
-    project: 'A', place_project: 'A', station_a: 2, station_b: 2, tank_a: 1, tank_b: 1, collision_scene: 'scene.json', speed_mm_s: 10, item_speed_mm_s: 10, fast_speed_mm_s: 30, final_approach_mm: 50, item_height_mm: 100,
-    contact_force_n: 26, contact_extra_mm: 6 });
+    project: 'A', place_project: 'A', station_a: 2, station_b: 2, tank_a: 1, tank_b: 1, collision_scene: 'scene.json', speed_mm_s: 10, item_speed_mm_s: 10, fast_speed_mm_s: 30, fast_item_speed_mm_s: 30, final_approach_mm: 50, item_height_mm: 100,
+    blend_mm: 20, contact_force_n: 26, contact_extra_mm: 6 });
   wrapper.unmount();
   const page = mount(PickLoop, { props: { agv }, global: { plugins: [OpenVue] } });
   await flushPromises();
@@ -379,6 +407,7 @@ it('picks and places back at one tank with one project', async () => {
   expect(page.get(toggle).element.checked).toBe(false);
   await page.get(toggle).setValue(true);
   expect(page.get(force).element.value).toBe('26');
+  expect(page.get('[data-ui-key="blend"]').element.value).toBe('20');
   expect(page.get(depth).element.value).toBe('6');
   page.unmount();
 });
@@ -488,6 +517,16 @@ it('explains Continue from the saved step and separates a gripper reply from pro
   expect(controls.text()).toContain('Continue to station 2, then PICK');
   expect(wrapper.text()).toContain('Tight at station 3');
   expect(wrapper.text()).toContain('Check the item');
+  Object.assign(saved, { step: 'pick', reply: null });
+  await flushPromises();
+  expect(wrapper.text()).not.toContain('No reply');
+  expect(wrapper.text()).toContain('No completed grip step');
+  expect(wrapper.text()).toContain('Hold the item and press Open gripper before Continue');
+  expect(wrapper.text()).toContain('Or use Single PLACE');
+  agv.state.pick_place_loop.job.result.reason = 'AGV Stop or Pause cancelled the recipe. Check the line and start a new reviewed run.';
+  await flushPromises();
+  expect(wrapper.text()).not.toContain('start a new reviewed run');
+  expect(wrapper.text()).toContain('Stop or Pause interrupted this job. Check the line and the saved step.');
   Object.assign(agv.state.pick_place_loop.job.checkpoint.loop, { step: 'done', reply: 'Open', item_state: 'open_acknowledged_unverified' });
   agv.state.pick_place_loop.job.outcome = 'succeeded';
   await flushPromises();

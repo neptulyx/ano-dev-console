@@ -92,6 +92,7 @@ export function useAgv(isAgv, pickRoute, operatorReadOnly) {
   function staleReason() {
     const elapsed = age.value == null ? 'There is no current status reading.' :
       `The last status reading is ${seconds(age.value)} seconds old.`;
+    if (connectionLabel.value === 'AGV link: Late') return `${elapsed} The IPC is trying again.`;
     return `${elapsed} Select Connection. Press Query status. If the AGV does not reply, check the link.`;
   }
   function faultReason(report) {
@@ -221,6 +222,16 @@ export function useAgv(isAgv, pickRoute, operatorReadOnly) {
   const executorReadOnlyReason = computed(() => state.value.executor_link &&
     (state.value.read_only_native_arm === true || state.value.executor_control_compatible === false)
     ? blockText('motion_block') || 'The IPC cannot give you a lease.' : '');
+  const devHome = computed(() => {
+    const s = state.value;
+    if (s.dev_mode === true && s.position_lost && s.executor_reachable && !serviceError.value &&
+        s.ipc_status_age_s + sampleElapsed.value < 3) return s.homing?.dev_home;
+  });
+  const homeOffer = computed(() => outcomes.get('stop')?.started == null && !outcomes.get('stop')?.stopId &&
+    !state.value.executor_stop_delivery && !operatorReadOnly?.value && devHome.value?.offer);
+  const positionAdvice = computed(() => homeOffer.value
+    ? 'Check station 1 in AGV → Overview or on the IPC screen.'
+    : 'Follow the steps for station 1 on the IPC screen.');
   const armReason = computed(() => {
     if (operatorKeyReason.value) return operatorKeyReason.value;
     if (state.value.bluetooth_block && !armed.value) return blockText('bluetooth_block');
@@ -230,7 +241,7 @@ export function useAgv(isAgv, pickRoute, operatorReadOnly) {
     if (busy.value || resetPending) return pendingWait;
     if (armed.value) return executorReadOnlyReason.value;
     if (state.value.executor_link) {
-      if (state.value.position_lost) return managedLink.value ? 'Follow the steps for station 1 on the IPC screen.' : REHOME;
+      if (state.value.position_lost) return managedLink.value ? positionAdvice.value : REHOME;
       if (state.value.stop_unconfirmed || state.value.executor_stop?.confirmed === false) {
         return 'Stop unconfirmed. Press Unblock first.';
       }
@@ -429,7 +440,7 @@ export function useAgv(isAgv, pickRoute, operatorReadOnly) {
     if ((state.value.executor_link || stop) && body.command !== 'query_status') {
       body = { ...body, request_id: crypto.randomUUID(), review_cursor: state.value.review_cursor };
       if (body.armed === true || body.command === 'call_station' ||
-          ['operator_check', 'claim_owner', 'low_battery_override', 'staff_stop', 'wired_speed', 'take_back_control', 'reset_ack', 'clear_stop'].includes(body.action)) {
+          ['claim_owner', 'low_battery_override', 'staff_stop', 'wired_speed', 'take_back_control', 'reset_ack', 'clear_stop'].includes(body.action)) {
         body = { executor_boot: state.value.executor_boot, executor_session: state.value.executor_session,
           stop_generation: state.value.stop_generation, executor_owner: state.value.owner ?? null, ...body };
       }
@@ -452,8 +463,7 @@ export function useAgv(isAgv, pickRoute, operatorReadOnly) {
       }
       if (stop && next.executor_link) {
         pending.started = null;
-      } else if ((next.executor_link && body.command === 'call_station') ||
-          body.action === 'operator_check') {
+      } else if (next.executor_link && body.command === 'call_station') {
         outcomes.delete(id);
       } else if (body.command && body.action !== 'wired_speed') {
         const name = next.urgent_command ?? body.command;
@@ -531,7 +541,6 @@ export function useAgv(isAgv, pickRoute, operatorReadOnly) {
           take_back_control: 'Take back control',
           reset_ack: 'Reset AGV link',
           clear_stop: 'Clear Stop',
-          operator_check: 'Confirm Operator check',
           staff_stop: 'Confirm observed Stop',
         })[body.action] ?? 'AGV action';
       const text = refused(action, error, requestError(error, state.value.connected));
@@ -845,7 +854,7 @@ export function useAgv(isAgv, pickRoute, operatorReadOnly) {
     stationStarting,
     unconfirmedStopId: computed(() => outcomes.get('stop')?.stopId),
     stopStarting: computed(() => outcomes.get('stop')?.started != null),
-    connectionLocked, connectReason, armed, armReason, idleWait, armConfirmationRemaining, moduleAttestationExpired,
+    connectionLocked, connectReason, armed, armReason, devHome, homeOffer, positionAdvice, idleWait, armConfirmationRemaining, moduleAttestationExpired,
     pausedTarget, executorDownReason, busy, haltRevision, stateError, portError, operatorReadOnly, operatorKeyReason,
     manualTravel, isolatedTrack, supervisedRange, maximumStation, lowBatteryRemaining, variableInfo,
     lineLink: computed(() => report.value?.line_link),

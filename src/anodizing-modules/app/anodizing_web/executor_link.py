@@ -1349,6 +1349,7 @@ class ExecutorLink:
                 dev_holds=status.get('dev_holds'),
                 tank_permit=status.get('tank_permit'), transfer_progress=status.get('transfer_progress'), list_running=list_running,
                 beep_muted=status.get("beep_muted"), stop_limits=status.get("stop_limits"), arm_force=status.get("arm_force"), arm_joints=status.get("arm_joints"),
+                arm_payload=status.get("arm_payload"),
                 dev_review=status.get("dev_review"), dev_mode=status.get("dev_mode"), plc_reading=status.get("plc_reading"),
                 dev_ack_reset=compatible and status.get('dev_ack_reset') is True,
                 dev_clear_stop=compatible and status.get('dev_clear_stop') is True,
@@ -1983,6 +1984,11 @@ class ExecutorLink:
                 raise ValueError(f'{owner} owns the executor. Ask that client to release control or use Stop.')
             acquired_at = feedback_clock()
             if owner == ROBOT_OWNER:
+                # After a console restart the IPC can still hold our idle robot lease.
+                # A repeat claim returns it only to the same module key.
+                if (requested == 'agv-page' and not self.robot_lease and present.get('armed') is False
+                        and not present.get('arming') and not present.get('active_job_id')):
+                    self._select_robot_owner('claim', identity)
                 state = self._select_robot_owner('release', identity)
             else:
                 state = self._call_ipc(built_in[owner], 'release', identity)
@@ -2217,8 +2223,10 @@ class ExecutorLink:
         saved = dict(job_id=loop['job_id'], params=loop['params'])
         previous = self.loop_run
         prior_job = (previous or {}).get('job') or {}
-        keep_loop = (saved['params'].get('pose') == 'travel' and prior_job.get('outcome') not in (None, 'succeeded')
-                     and (prior_job.get('checkpoint') or {}).get('loop'))
+        step = (prior_job.get('checkpoint') or {}).get('loop') or {}
+        pose = saved['params'].get('pose')
+        keep_loop = (step and prior_job.get('outcome') not in (None, 'succeeded')
+                     and (pose == 'travel' or pose in ('open', 'close') and step.get('step') == 'pick'))
         if not keep_loop:
             try:
                 atomic_json(self.loop_path, saved, sync_directory=True)
@@ -2252,8 +2260,11 @@ class ExecutorLink:
 
     def _refresh_loop(self, status):
         run, saved = self.loop_run, self.saved_loop
-        # The IPC excludes a completed return from the work that blocks Continue.
-        if (run and run['params'].get('pose') == 'travel' and isinstance(saved, dict)
+        # Keep pending and failed gripper results visible. The IPC decides
+        # whether the earlier job still owns Continue.
+        pose = run and run['params'].get('pose')
+        returned = pose == 'travel' or pose in ('open', 'close') and (run.get('job') or {}).get('outcome') == 'succeeded'
+        if (returned and isinstance(saved, dict)
                 and status.get('latest_job_id') == run['job_id']
                 and status.get('latest_work_id') == saved.get('job_id') != run['job_id']):
             with self.lock:

@@ -10,7 +10,7 @@ import ProjectChoice from '@station/ProjectChoice.vue';
 import SidePanel from '@station/SidePanel.vue';
 import SelectButton from 'openvue/selectbutton';
 import BoxView from '@station/BoxView.vue';
-import { footprints, previews } from '@station/boxView';
+import { numberError, footprints, weightsLine, previews } from '@station/boxView';
 import BoxChoice from '@station/BoxChoice.vue';
 import { jobMessage } from '@station/remedies';
 import { nameOf } from '@station/nameOf';
@@ -34,7 +34,8 @@ async function chooseBoxes(path) {
 }
 const loopKey = 'ano-loop-setup';
 const forceMode = ref(false);
-const form = reactive({ ...boundsDefaults, contactForce: '20', contactExtra: '5', verticalSpeed: '10', itemSpeed: '10', fastSpeed: '30', finalApproach: '100', itemHeight: '100', scene: stored('ano-manual-scene'), transfers: '1', A: '', B: '', only: '', item: '', ...draft, ...savedObject(loopKey) });
+const form = reactive({ ...boundsDefaults, contactForce: '20', contactExtra: '5', verticalSpeed: '10', itemSpeed: '10', fastSpeed: '30', finalApproach: '100', blend: '0', itemHeight: '100', scene: stored('ano-manual-scene'), transfers: '1', A: '', B: '', only: '', item: '', ...draft, ...savedObject(loopKey) });
+form.fastItemSpeed ||= form.fastSpeed;  // An older saved setup has one fast speed.
 watch(form, values => {
   Object.assign(draft, values);
   store(loopKey, JSON.stringify(values));
@@ -47,6 +48,12 @@ store('ano-handoff-pick-place', null);
 const box = computed(() => boxes.value.find(({ path }) => path === form.scene || form.scene && path.endsWith('/' + form.scene)));
 const limits = () => bounds({ ...form, scene: box.value?.path ?? '' });  // A deleted file is not sent.
 const items = computed(() => footprints(box.value));
+const heightError = computed(() => numberError(form.itemHeight, 0, 1200));
+function selectItem(name) {
+  const height = items.value.find(item => item.name === name)?.height_mm;
+  form.item = name;
+  if (height != null) form.itemHeight = String(height);
+}
 const itemBox = computed(() => items.value.some(({ name }) => name === form.item) ? form.item : '');
 let revision = 0;
 async function loadProjects() {
@@ -84,7 +91,12 @@ const reportId = computed(() => {
   const id = run.value?.job_id || job.value?.job_id;
   return id ? 'loop-report-' + id : undefined;
 });
-const jobReason = computed(() => job.value?.result?.reason || job.value?.error || '');
+const jobReason = computed(() => {
+  const reason = job.value?.result?.reason || job.value?.error || '';
+  if (resume.value && reason === 'AGV Stop or Pause cancelled the recipe. Check the line and start a new reviewed run.')
+    return 'Stop or Pause interrupted this job. Check the line and the saved step.';
+  return reason;
+});
 const step = computed(() => job.value?.checkpoint?.loop);
 const current = computed(() => ['A', 'B'].find(side => agv.freshReport?.station_arrival === true &&
   agv.freshReport.current_station === run.value?.params['station_' + side.toLowerCase()]));
@@ -118,8 +130,9 @@ const fieldHint = {
   jointSpeed: 'Speed for a joint move.', itemHeight: 'Height above the end position for the item.',
   contactForce: 'Enter 10 to 60.',
   contactExtra: 'Enter 0 to 20 below the taught height.',
-  finalApproach: 'Enter 20 to 100. Use this distance for the last descent and the first lift.',
-  fastSpeed: 'Speed above the final approach.', verticalSpeed: 'Speed with the gripper empty.',
+  finalApproach: 'Last descent and first lift. Enter 20 to 100.',
+  blend: 'Enter 0 to 50. At 0, the arm stops after each move.',
+  fastSpeed: 'Speed above the final approach.', fastItemSpeed: 'Use a lower speed if the liquid can move the parts.', verticalSpeed: 'Speed with the gripper empty.',
   itemSpeed: 'Speed with an item in the gripper.', workMin: 'Lowest X, Y and Z in order.', workMax: 'Highest X, Y and Z in order.',
 };
 const modes = [{ value: 'PICK', label: 'Single PICK' }, { value: 'PLACE', label: 'Single PLACE' }, { value: 'LOOP', label: 'Loop' }];
@@ -151,8 +164,9 @@ const setup = computed(() => {
       station_b: b.station, tank_b: b.tank, transfers: only.value ? 1 : range(form.transfers, 1, 100, 'transfers', true), ...(only.value && { only: only.value }),
       ...(itemBox.value && { item_box: itemBox.value }), ...limits(), speed_mm_s: range(form.verticalSpeed, 1, 100, 'vertical speed without item in mm/s'),
       final_approach_mm: range(form.finalApproach, 20, 100, 'final approach in mm'),
+      blend_mm: range(form.blend, 0, 50, 'smooth moves in mm'),
       item_speed_mm_s: range(form.itemSpeed, 1, 100, 'vertical speed with item in mm/s'),
-      fast_speed_mm_s: range(form.fastSpeed, 1, 100, 'fast vertical speed in mm/s'), item_height_mm: range(form.itemHeight, 0, 1200, 'item height in mm'), reuse_taught_offset: true, operator_path_approved: true,
+      fast_speed_mm_s: range(form.fastSpeed, 1, 100, 'fast speed without item in mm/s'), fast_item_speed_mm_s: range(form.fastItemSpeed, 1, 100, 'fast speed with item in mm/s'), item_height_mm: range(form.itemHeight, 0, 1200, 'item height in mm'), reuse_taught_offset: true, operator_path_approved: true,
       tcp_confirmed: true, held_envelope_confirmed: true } };
   } catch (problem) {
     return { reason: problem.message };
@@ -168,8 +182,14 @@ const plan = computed(() => {
     return { reason: problem.message };
   }
 });
+function weights(params) {
+  const path = params?.collision_scene;
+  return weightsLine(boxes.value.find(b => b.path === path || path && b.path.endsWith('/' + path)), params?.item_box);
+}
 const views = computed(() => previews(setup.value.params ?? {}));
 const boxLimits = reactive(new Map());
+const points = reactive(new Map());
+const grip = computed(() => views.value.map(row => points.get(row.project) || 'See tool or teaching').join(' / '));
 const boxReason = computed(() => views.value.map(row => boxLimits.get(row.project)).find(Boolean));
 </script>
 
@@ -195,12 +215,13 @@ const boxReason = computed(() => views.value.map(row => boxLimits.get(row.projec
       <div class="saved-bar mt-3" role="group" aria-label="Boxes">
         <BoxChoice :rows="boxes" :path="form.scene" field="Loop" hints @choose="chooseBoxes" @error="boxError = $event" />
         <label>Item height (mm)
-          <InputText data-ui="loop.height" v-model="form.itemHeight" inputmode="decimal" />
-          <small>Grip point to bottom. Enter 0 to 1200.</small>
+          <InputText data-ui="loop.height" :aria-invalid="!!heightError" :invalid="!!heightError" v-model="form.itemHeight" inputmode="decimal" />
+          <small v-if="heightError" class="text-red-700">{{ heightError }}</small>
+          <small v-else>Grip point to bottom. Enter 0 to 1200.</small>
         </label>
-        <label v-if="items.length">Item in the gripper
+        <label v-if="items.length || form.item">Item in the gripper
           <Select data-ui="loop.item" aria-label="Item in the gripper" :options="[{ name: 'all', label: 'All item boxes' }, ...items]" option-label="label" option-value="name"
-            :model-value="itemBox || 'all'" @update:model-value="form.item = $event" />
+            :model-value="itemBox || 'all'" @update:model-value="selectItem" />
           <small>The path check includes this box when the gripper holds the item.</small>
         </label>
       </div>
@@ -208,10 +229,11 @@ const boxReason = computed(() => views.value.map(row => boxLimits.get(row.projec
     <p v-for="row in agv.state.executor_health?.station_errors" :key="[row.project, row.station].join('/')" :title="row.reason">
       <template v-if="row.project">{{ nameOf(row.project) }} · </template><template v-if="row.station">Station {{ row.station }} · </template>{{ jobMessage(row.reason) }}
     </p>
+    <p v-if="box">{{ weightsLine(box, itemBox) }}</p>
     <p v-if="boxError" role="alert">{{ boxError }}</p>
     <p v-if="error">{{ error }} <Button data-ui="loop.retry" @click="loadProjects">Retry</Button></p>
     <div v-if="views.length" class="grid gap-3" :class="{ 'md:grid-cols-2': views.length > 1 }">
-      <BoxView v-for="(body, i) of views" :key="body.project" :field="'Loop ' + i" :body="body"
+      <BoxView v-for="(body, i) of views" :key="body.project" :field="'Loop ' + i" :body="body" :failure="jobReason || agv.error" @grip="points.set(body.project, $event)"
         @limit="boxLimits.set(body.project, $event)" />
     </div>
     <div v-if="run" class="run-status" :class="{ interrupted }" role="status">
@@ -220,12 +242,14 @@ const boxReason = computed(() => views.value.map(row => boxLimits.get(row.projec
       <p v-if="step?.contact">{{ step.contact.operation }} · {{ step.contact.reason }} · {{ step.contact.height_mm }} mm from the taught height</p>
       <p v-if="!run.params.pose">Final approach · {{ run.params.final_approach_mm ?? 100 }} mm</p>
       <p v-if="jobReason" class="font-semibold">{{ jobMessage(jobReason) }}</p>
-      <p v-if="!run.params.pose">Last gripper reply · {{ step?.reply || 'No reply' }}<template v-if="step?.reply && lastGrip"> at station {{ lastGrip }}</template>. {{ itemReport }}</p>
+      <p v-if="!run.params.pose"><template v-if="step?.reply">Last gripper reply · {{ step.reply }}<template v-if="lastGrip"> at station {{ lastGrip }}</template></template><template v-else>No completed grip step in this job</template>. {{ itemReport }}</p>
       <p v-if="interrupted">If necessary, press Move to travel pose.
         <span v-if="later">The IPC accepted a later job. Check the new setup before you start again.</span>
         <span v-else-if="!agv.state.loop_available">Check the IPC link on AGV.</span>
         <span v-else-if="agv.state.operator_check">Open AGV. Complete Operator check.</span>
-        <span v-else-if="resume">Continue repeats the saved step. {{ only || 'Start' }} uses the new setup.</span>
+        <span v-else-if="resume">Continue repeats the saved step. {{ only || 'Start' }} uses the new setup.
+          <span v-if="step.step === 'pick'">If the gripper may hold the item, check it. Hold the item and press Open gripper before Continue. Or use Single PLACE.</span>
+        </span>
         <span v-else>Select {{ run.params.only ? 'Single ' + run.params.only : 'Loop' }} to see Continue.</span>
       </p>
       <p v-for="side in run.params.pose ? [] : run.params.only ? ['A'] : ['A', 'B']" :key="side">
@@ -235,6 +259,7 @@ const boxReason = computed(() => views.value.map(row => boxLimits.get(row.projec
         <strong v-if="resume">{{ stationHint(run.params['station_' + side.toLowerCase()]) }}</strong>
       </p>
       <p v-if="step && !run.params.only">From {{ step.source }} to {{ step.target }} · Now at {{ current || 'unknown station' }} · Step {{ steps[step.step] || 'Unknown' }} · Transfers {{ step.completed }}/{{ step.transfers || run.params.transfers }}</p>
+      <p v-if="step?.payload_warning">{{ step.payload_warning }}</p>
       <p v-if="step?.force_n">Highest force · down {{ step.force_n.approaching ?? 'unknown' }} N · up {{ step.force_n.withdrawing ?? 'unknown' }} N</p>
     </div>
     <p v-if="agv.state.executor_stop">Stop · {{ agv.state.stop_unconfirmed ? 'Unconfirmed' : 'See Details under Stop.' }}</p>
@@ -247,9 +272,10 @@ const boxReason = computed(() => views.value.map(row => boxLimits.get(row.projec
       <p v-if="jobReason && jobMessage(jobReason) !== jobReason">Job report · {{ jobReason }}</p>
       <p v-if="reportId" :id="reportId">Job number · {{ run.job_id || job.job_id }}</p>
       <div class="grid items-end gap-3 md:grid-cols-3">
-        <label v-for="[key, label] in [boundsFields[3], ['fastSpeed', 'Fast vertical speed (mm/s, maximum 100)'],
+        <label v-for="[key, label] in [boundsFields[3], ['fastSpeed', 'Fast speed without item (mm/s, maximum 100)'], ['fastItemSpeed', 'Fast speed with item (mm/s, maximum 100)'],
           ['finalApproach', 'Final approach (mm)'],
-          ['verticalSpeed', 'Final speed without item (mm/s, maximum 100)'], ['itemSpeed', 'Final speed with item (mm/s, maximum 100)'], ...boundsFields.slice(1, 3)]" :key="key" class="grid">
+          ['verticalSpeed', 'Final speed without item (mm/s, maximum 100)'], ['itemSpeed', 'Final speed with item (mm/s, maximum 100)'],
+          ['blend', 'Smooth moves (mm)'], ...boundsFields.slice(1, 3)]" :key="key" class="grid">
           {{ label }}<InputText data-ui="loop.input" :data-ui-key="key" v-model="form[key]" /><small>{{ fieldHint[key] }}</small>
         </label>
       </div>
@@ -263,7 +289,7 @@ const boxReason = computed(() => views.value.map(row => boxLimits.get(row.projec
     <SidePanel><div class="grid gap-2">
       <p v-if="!agv.state.loop_available">The IPC Pick/place service is unavailable. Check the IPC link on AGV.</p>
       <p v-else-if="agv.state.operator_check">Open AGV. Complete Operator check.</p>
-      <AgvOwnership v-else full :agv="agv" :loop="{ ...plan, forceMode, reason: plan.reason || boxReason, resume, start, pose: travel, savedAction, savedTool }" />
+      <AgvOwnership v-else full :agv="agv" :loop="{ ...plan, grip, weights, forceMode, reason: plan.reason || boxReason, resume, start, pose: travel, savedAction, savedTool }" />
       <p v-if="agv.stale || agv.serviceError || agv.state.executor_reachable === false">No current report. Check the IPC link on AGV.</p>
       <p v-if="job?.state === 'running' && run.params.tank_a" :aria-details="reportId">
         <template v-if="run.params.only">{{ run.params.only }} · Tank {{ run.params.tank_a }}</template>

@@ -7,7 +7,7 @@ Use the ID when requesting a UI change, for example “make `agv.stop` bigger”
 Select one item in a repeated control by its key, for example `[data-ui="agv.call.station"][data-ui-key="2"]`.
 Some keys identify records or choices from the current data. OpenVue select options use `select.option` and the option value.
 
-238 registered IDs.
+232 registered IDs.
 
 | ID | Description | Source |
 | --- | --- | --- |
@@ -67,12 +67,7 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `agv.call.station` | Station call button keyed by station number | [AgvPage.vue](AgvPage.vue) |
 | `agv.call.submit` | Call station | [AgvPage.vue](AgvPage.vue) |
 | `agv.call.window` | Supervised travel deadline and draft battery floor | [AgvPage.vue](AgvPage.vue) |
-| `agv.check.abort` | End the station visit or confirm a safe hold after physically checking | [AgvPage.vue](AgvPage.vue) |
-| `agv.check.back` | Return to the location choices without ending the visit | [AgvPage.vue](AgvPage.vue) |
-| `agv.check.location` | Review the location supported by the fresh AGV feedback | [AgvPage.vue](AgvPage.vue) |
 | `agv.check.panel` | Review an uncertain station visit | [AgvPage.vue](AgvPage.vue) |
-| `agv.check.review` | Review the physical observation before ending the visit | [AgvPage.vue](AgvPage.vue) |
-| `agv.check.success` | Completed physical check and pause guidance | [AgvPage.vue](AgvPage.vue) |
 | `agv.controls.panel` | Connection and commands | [AgvPage.vue](AgvPage.vue) |
 | `agv.holds.cancel` | Cancel the reset | [AgvPage.vue](AgvPage.vue) |
 | `agv.holds.confirm` | Confirm the reset | [AgvPage.vue](AgvPage.vue) |
@@ -186,7 +181,6 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `agv.status.panel` | Reported AGV status | [AgvPage.vue](AgvPage.vue) |
 | `agv.stop` | AGV Stop (software) | [StopBar.vue](StopBar.vue) |
 | `agv.stop.clear` | Clear a confirmed IPC Stop in dev mode | [AgvOwnership.vue](AgvOwnership.vue) |
-| `agv.stop.staff` | Review a visually observed AGV Stop | [AgvPage.vue](AgvPage.vue) |
 | `agv.tabs.connection` | Connection tab | [AgvPage.vue](AgvPage.vue) |
 | `agv.tabs.details` | Machine details and log tab | [AgvPage.vue](AgvPage.vue) |
 | `agv.tabs.speed` | Speed and settings tab | [AgvPage.vue](AgvPage.vue) |

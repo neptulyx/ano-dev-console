@@ -402,3 +402,28 @@ it('allows only a read-only role check without Arm', async () => {
   expect(calls).toMatchObject([{action:'prepare',reuse_taught_offset:true}]);
   expect(app.get('[data-ui="pick.single.action"]').element.disabled).toBe(true);
 });
+
+it('shows the protective stop and the pendant step on Pick/place', async () => {
+  await openStation(false, null, 'teaching', {
+    executor_link: true, stop_unconfirmed: true,
+    executor_stop: { confirmed: false, trigger: { code: 'ur_protective_stop', station: 2 } },
+  });
+  await navigate('pick-place');
+  const alarms = app.get('#agv-alarms').text();
+  expect(alarms).toContain('UR10e protective stop');
+  expect(alarms).toContain('pendant');
+});
+
+it('drops the last payload when IPC status goes stale', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'Date', 'setInterval', 'clearInterval'] });
+  let sequence = 0, age = 0;
+  const payload = [1.25, 10, -20, 55];
+  openConsole(() => ({ executor_link: true, executor_reachable: true,
+    connection_id: 1, sequence: ++sequence, ipc_status_age_s: age, arm_payload: payload }));
+  await flushPromises();
+  const shown = app.vm.$.provides.armPayload;
+  expect(shown.value).toEqual(payload);
+  age = 10;
+  await vi.advanceTimersByTimeAsync(600);
+  expect(shown.value).toBeNull();
+});

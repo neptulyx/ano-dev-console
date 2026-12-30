@@ -917,7 +917,8 @@ def test_only_a_doubtful_arm_reply_makes_a_stop(tmp_path, fault, stops):
     assert link.stop.call_count == stops
 
 
-def test_return_keeps_interrupted_loop(tmp_path):
+@pytest.mark.parametrize('pose,step', [('travel', 'place'), ('open', 'pick'), ('close', 'pick'), ('open', 'place')])
+def test_return_keeps_interrupted_loop(tmp_path, pose, step):
     from threading import Lock
     from unittest.mock import Mock
     link = Mock(lock=Lock(), loop_path=tmp_path / 'loop.json')
@@ -925,15 +926,26 @@ def test_return_keeps_interrupted_loop(tmp_path):
     saved = link.saved_loop = dict(job_id='last-loop', params=dict(transfers=2))
     link.loop_path.write_text(json.dumps(saved))
     job = dict(job_id='last-loop', client_name=ROBOT_OWNER, state='stopped', outcome='stopped',
-               result=dict(outcome='stopped'), checkpoint=dict(loop=dict(transfers=2)), error=None)
+               result=dict(outcome='stopped'), checkpoint=dict(loop=dict(transfers=2, step=step)), error=None)
     link.loop_run = dict(saved, job=job)
-    link.request.side_effect = [{}, dict(job_id='travel', state='accepted', outcome=None, result={}, checkpoint=None, error=None)]
+    link.request.side_effect = [{}, dict(job_id='button', state='accepted', outcome=None, result={}, checkpoint=None, error=None)]
     link._apply.return_value = dict(armed=True, armed_for=ROBOT_OWNER, stop_generation=1, module_attestation=True)
-    ExecutorLink._start_loop(link, {'stop_generation': 1}, {'job_id': 'travel', 'params': {'pose': 'travel'}}, lease)
+    ExecutorLink._start_loop(link, {'stop_generation': 1}, {'job_id': 'button', 'params': {'pose': pose}}, lease)
+    if pose == 'open' and step == 'place':
+        assert json.loads(link.loop_path.read_text())['job_id'] == 'button'
+        return
     assert json.loads(link.loop_path.read_text()) == saved
-    assert link.loop_run['job_id'] == 'travel'
+    assert link.loop_run['job_id'] == 'button'
+    if pose != 'travel':
+        for outcome in (None, 'failed'):
+            link.loop_run['job']['outcome'] = outcome
+            ExecutorLink._refresh_loop(link, dict(job=link.loop_run['job'], latest_job_id='button', latest_work_id='last-loop'))
+            assert link.loop_run['job_id'] == 'button'
+        link.loop_run['job']['outcome'] = 'succeeded'
+    ExecutorLink._refresh_loop(link, dict(job=None, latest_job_id='other', latest_work_id='last-loop'))
+    assert link.loop_run['job_id'] == 'button'
     link.robot_job_snapshot.return_value = dict(job=job)
-    ExecutorLink._refresh_loop(link, dict(job=None, latest_job_id='travel', latest_work_id='last-loop'))
+    ExecutorLink._refresh_loop(link, dict(job=None, latest_job_id='button', latest_work_id='last-loop'))
     assert link.loop_run == dict(saved, job=job)
 
 
@@ -1002,7 +1014,7 @@ def test_saved_boxes_proxy():
     assert allowed(path, '', 'GET')
     assert not allowed(path, '', 'POST')
     assert not allowed(path + '/other', '', 'GET')
-    for action in ('scene-replace', 'scene-delete', 'scene-rename', 'tank-boxes', 'camera-save', 'camera-delete', 'tool-save', 'tool-delete'):
+    for action in ('scene-replace', 'scene-delete', 'scene-rename', 'tank-boxes', 'tank-check', 'item-box', 'camera-save', 'camera-delete', 'tool-save', 'tool-delete'):
         assert safe_submission('/api/calibration', dict(action=action))
         assert not safe_submission('/api/teaching', dict(action=action))
     for action in ('scene-copy', 'scene-move', 'plan', 'collect'):
@@ -1031,3 +1043,21 @@ def test_travel_without_a_deadline_still_uses_the_wired_route():
     assert ExecutorLink._motion_reason(link) is None
     health['manual_travel_unlimited'] = False
     assert 'disabled' in ExecutorLink._motion_reason(link)
+
+
+def test_restarted_console_recovers_its_idle_robot_lease_for_agv():
+    from unittest.mock import Mock
+    link = object.__new__(ExecutorLink)
+    link.manual = link.robot_lease = None
+    link.pulse = Mock(return_value=dict(boot='boot', session='console'))
+    link.request = Mock(return_value=dict(owner='dev-console-robot', stop_generation=3, armed=False))
+    link.robot_client, link.client, link._apply, link.status = Mock(), Mock(), Mock(), Mock()
+    link._call_ipc = Mock(side_effect=[dict(boot='boot', owner='dev-console-robot', lease_id='ours'),
+                                      dict(stop_generation=4), dict(stop_generation=4)])
+    link._select_owner(dict(executor_owner='dev-console-robot', executor_boot='boot',
+                            executor_session='console', stop_generation=3), 'agv-page',
+                       {'dev-console-robot': link._select_robot_owner, 'agv-page': link.client})
+    assert [call.args for call in link._call_ipc.call_args_list] == [
+        (link.robot_client.request, 'claim', {}),
+        (link.robot_client.request, 'release', dict(lease_id='ours')),
+        (link.client, 'claim', dict(boot='boot', session='console', stop_generation=4))]

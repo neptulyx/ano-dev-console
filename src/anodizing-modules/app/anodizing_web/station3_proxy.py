@@ -86,7 +86,7 @@ def safe_submission(path, body):
                 or (path == '/api/manual-control' and action == 'cancel-unconfirmed'))
     if path == '/api/calibration':
         # The camera and pose actions only read.
-        return action in ('simulate', 'scene', 'scene-read', 'scene-replace', 'scene-delete', 'scene-rename', 'tank-boxes', 'camera-save', 'camera-delete', 'tool-save', 'tool-delete', 'preview-calibration', 'solve', 'verify',
+        return action in ('simulate', 'scene', 'scene-read', 'scene-replace', 'scene-delete', 'scene-rename', 'tank-boxes', 'tank-check', 'item-box', 'camera-save', 'camera-delete', 'tool-save', 'tool-delete', 'preview-calibration', 'solve', 'verify',
                           'intrinsics', 'calibrate', 'camera', 'camera-preview', 'pose')
     if path == '/api/manual-pick-place':
         return action in ('prepare', 'review_repeat', 'read_travel', 'save_travel')

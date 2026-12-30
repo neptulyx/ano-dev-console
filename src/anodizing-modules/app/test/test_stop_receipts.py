@@ -1131,3 +1131,13 @@ def test_four_hour_list_status(tmp_path, monkeypatch, seconds):
         state = link._apply(status, meta=meta)
         assert state['armed'] and not state['module_attestation_expired']
         assert state['transfer_progress'] == status['transfer_progress']
+
+
+def test_arm_fault_survives_stop_validation():
+    from anodizing_web.ipc_client import _validate_stop
+    for code in ('ur_protective_stop', 'ur_emergency_stop', 'ur_feedback_lost', 'unknown'):
+        trigger = dict(code=code, client='ur10e-rtde', station=2, utc='2026-01-02T03:04:05.000+00:00')
+        stop = dict(received=True, halt_attempted=True, confirmed=False, boot='boot', generation=1,
+                    stop_id='stop', trigger=trigger)
+        _validate_stop(stop)
+        assert stop.get('trigger') == (None if code == 'unknown' else trigger)

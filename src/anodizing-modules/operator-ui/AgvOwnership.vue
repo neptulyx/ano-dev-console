@@ -342,7 +342,9 @@ async function requestArm(event) {
             B · {{ nameOf(armConfirmation.plan.params.place_project) }} · Station {{ armConfirmation.plan.params.station_b }} · Tank {{ armConfirmation.plan.params.tank_b }}
             · Transfers {{ armConfirmation.plan.params.transfers }}
           </template>
-          · Boxes {{ nameOf(armConfirmation.plan.params.collision_scene) }} · Item {{ armConfirmation.plan.params.item_height_mm }} mm · Vertical {{ armConfirmation.plan.params.fast_speed_mm_s }} mm/s · Final approach {{ armConfirmation.plan.params.final_approach_mm ?? 100 }} mm · Without item {{ armConfirmation.plan.params.speed_mm_s }} mm/s, with item {{ armConfirmation.plan.params.item_speed_mm_s ?? armConfirmation.plan.params.speed_mm_s }} mm/s
+          · Grip point (mm, deg) {{ loop.grip }} · {{ loop.weights?.(armConfirmation.plan.params) }}
+          · Boxes {{ nameOf(armConfirmation.plan.params.collision_scene) }} · Item {{ armConfirmation.plan.params.item_height_mm }} mm · Fast speed without item {{ armConfirmation.plan.params.fast_speed_mm_s }} mm/s, with item {{ armConfirmation.plan.params.fast_item_speed_mm_s ?? armConfirmation.plan.params.fast_speed_mm_s }} mm/s · Final approach {{ armConfirmation.plan.params.final_approach_mm ?? 100 }} mm · Final speed without item {{ armConfirmation.plan.params.speed_mm_s }} mm/s, with item {{ armConfirmation.plan.params.item_speed_mm_s ?? armConfirmation.plan.params.speed_mm_s }} mm/s
+          <template v-if="armConfirmation.plan.params.blend_mm"> · Smooth moves {{ armConfirmation.plan.params.blend_mm }} mm</template>
           <template v-if="armConfirmation.plan.params.contact_force_n"> · Force mode is on. Contact force {{ armConfirmation.plan.params.contact_force_n }} N · Extra depth {{ armConfirmation.plan.params.contact_extra_mm ?? 5 }} mm</template>
         </p>
         <template v-else-if="robotArm">

@@ -175,7 +175,7 @@ const STOP_REASON = {
   position_lost: 'Position lost', agv_external_stop: 'AGV e-stop or bumper', agv_did_not_start: 'AGV did not start',
 };
 
-export const DEVICE_STOP = 'AGV stopped by its own controls (remote/app/panel).';
+export const DEVICE_STOP = 'The AGV reports Stop. Check the AGV e-stop and rear bumper.';
 export const REHOME = 'Position lost. Re-home the AGV at station 1 and complete the staffed Stop and Operator check.';
 
 export function recoveryText(report, canHome, floor) {

@@ -67,7 +67,12 @@ const sidePanel = ref(null);
 const detailsPanel = ref(null);
 provide('sidePanel', sidePanel);
 provide('detailsPanel', detailsPanel);
+provide('armPayload', computed(() => {
+  const { executor_reachable, ipc_status_age_s: age, arm_payload } = agv.state;
+  return executor_reachable && !agv.serviceError && Number.isFinite(age) && age >= 0 && age + agv.sampleElapsed < 3 ? arm_payload ?? null : null;
+}));
 provide('robotPose', computed(() => agv.state.arm_joints ?? null));
+provide('boxDevMode', computed(() => agv.state.dev_mode === true && !agv.stale));
 provide('sceneTransport', { fetch: editorFetch, model: editorModel, disablePose: true });
 
 const stationLayout = {

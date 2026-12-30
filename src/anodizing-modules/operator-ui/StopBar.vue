@@ -142,6 +142,7 @@ const devMode = computed(() => {
   return state.dev_mode;
 });
 const stopTrigger = computed(() => props.agv.stopStarting ? '' : stopReason(props.agv.state.executor_stop?.trigger));
+const pendantStop = computed(() => ['ur_protective_stop', 'ur_emergency_stop'].includes(props.agv.state.executor_stop?.trigger?.code));
 const stoppedAndClear = computed(() => {
   const { state, recoveryReport: freshReport } = props.agv;
   return !state.display_pattern && state.armed === false && !stopUnconfirmed.value && !state.halt_pending && !state.recovery_required &&
@@ -294,11 +295,12 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
         {{ agv.state.executor_health.operator_key_notice }}
       </p>
       <div id="agv-alarms" aria-live="assertive" aria-atomic="true">
-        <p v-if="agvPage && stopTrigger" class="font-bold" :title="agv.state.executor_stop.trigger.utc">
+        <p v-if="(agvPage || stopUnconfirmed) && stopTrigger" class="font-bold" :title="agv.state.executor_stop.trigger.utc">
           Stop · {{ stopTrigger }}
         </p>
         <Message v-if="stopUnconfirmed" severity="error">
-          <template v-if="unblockStop">Stop unconfirmed. Look at the AGV and the arm. If they stand still, press Unblock. If not, use the physical e-stops.</template>
+          <template v-if="pendantStop">Clear the fault on the UR10e pendant. </template>
+          <template v-if="unblockStop">{{ pendantStop ? 'If the AGV and the arm stand still' : 'Stop unconfirmed. Look at the AGV and the arm. If they stand still' }}, press Unblock. If not, use the physical e-stops.</template>
           <template v-else>
             {{ reconnectingStop ? 'Press Connect to check Stop.' : 'Stop unconfirmed. Check that motion stopped.' }}
             {{ agv.state.executor_link ? 'Use the physical e-stops if necessary.' : 'Use the AGV e-stop if necessary.' }}
@@ -322,7 +324,7 @@ watch([() => feedback.value?.text, () => feedback.value?.tone], ([text, tone]) =
           <StateIcon :tone="tone" />{{ text }}
         </Message>
         <Message v-if="agv.state.position_lost" id="agv-position-lost" severity="error">
-          <strong>{{ positionLostReason }}.</strong> Follow the steps for station 1 on the IPC screen.
+          <strong>{{ positionLostReason }}.</strong> {{ agv.positionAdvice }}
         </Message>
       </div>
       <AgvOwnership v-if="!narrow && showOwnership" :key="route" :agv="agv" :full="showOwnership"
