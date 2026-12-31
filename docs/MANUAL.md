@@ -143,11 +143,26 @@ If **Operator check** blocks owner selection, complete the check on the AGV tab.
 Sign in. Open **Pick/place**. The loop uses the IPC job gateway.
 The station proxy supplies project data only for this loop. It cannot start motion.
 
+**Arm now** shows the last arm position from the IPC. Drag to turn the view.
+If the data is old, the arm stays grey. If the grip is unknown, the view includes the item box if available.
+The box does not prove that the gripper holds the item.
+
+If a check supplies a blocked position, the view shows the two parts in red.
+Read the gap and the necessary space above the view. Select **Show arm now** to see the arm again.
+Select **Show blocked move** to see the same check. These buttons only change the view.
+
 1. Check that both devices are idle. If the AGV must drive, check that the tanks are clear. Keep the equipment off for the trip.
    Work at the current station and a return to the travel pose need no tank travel check.
 2. Select an **Action**. **Single PICK** or **Single PLACE** does one step at one tank. Use **Single PLACE** only if the item is in the gripper.
    In **Pick from** and **Place in**, select the tank. Each entry is a saved teaching. It sets the station and the camera.
-   For **Loop**, select A and B. Select the same tank for A and B to use one tank. The AGV does not move.
+   For **Loop**, select a teaching for A and B. For one tank, select the same teaching twice.
+   Press **Add station** for each new row, up to eight rows. Use the cross to remove a row.
+   Start with the item at A and all other slots empty. The IPC cannot detect an item in a slot.
+   For a **full slot** message, check the row in the message and the row before it.
+   Use different stations in adjacent rows, including the last row and A.
+   You can use the same station again after a different station. Use the same teaching for that station.
+   Under **Between PLACE and PICK**, keep **Stay at the station** or select a station for the drive away and back.
+   Select a learned station outside the list. This station needs no teaching. The page saves the rows and the trip.
    If the AGV must move first, the button starts with **Go to station** and the station number.
    Two tanks must have different stations. The IPC checks its map.
    If a station is outside the learned range, open **AGV**. Select **Stations & move**.
@@ -159,29 +174,40 @@ The station proxy supplies project data only for this loop. It cannot start moti
    Select **Item in the gripper** if the tool has item boxes.
    A selection fills the saved height if the item has one. You can change it for this job.
    Enter **Item height (mm)** from the grip point to the bottom of the item. Use 0 to 1200. Zero leaves only the part above the grip point, if any.
+   **Tank views** starts closed. Select it to see the tanks. The page saves your choice.
+   The page checks the tanks when the views are closed. A lift or travel limit opens the views.
    Check the lift limit for each teaching. Select **Show travel pose** to see the item above the AGV.
    A message gives the minimum rise if the item is too low. The IPC does not change the travel pose.
    If you save a new travel pose, Pick/place shows the result for that pose.
    Teaching and Pick/place show the saved board position. With the tank check on, the camera gives the tank position for the job.
    **More settings** shows the workspace limits. The UR10e checks its own joint limits.
    The IPC switches on the 24 V of the gripper by itself. If the UR10e refuses, set it on the pendant.
-   Enter 1 to 100 transfers. The maximum speeds are 100 mm/s (vertical) and 22 degrees/s (joints). The arm goes to the item height plus 100 mm above the end position. In **More settings**, set **Final approach (mm)** to 20 to 100. The page saves the value. The default is 100.
+   Enter 1 to 100 transfers. The maximum speeds are 100 mm/s (vertical) and 22 degrees/s (joints). In **More settings**, set **Final approach (mm)** to 20 to 100. The page saves the value. The default is 100.
    The arm uses the final speeds for this distance on the last descent and the first lift.
    Set one final speed with an item and one without an item. The arm uses the fast speeds above this part.
+   Open **More settings**. Set **Vertical without item (mm)** to clear the parts at the side. Measure from the taught grip point.
+   Use **Final approach** to 1300 mm. With an item, the arm adds **Item height**. The page shows the result.
+   Leave the field empty to use **Item height** plus 100 mm with and without an item. The page saves the choice.
+   With smooth moves off, the arm moves straight up or down below each height.
    Set **Fast speed with item** lower if the liquid can move parts on the rack.
    For PICK, the gripper closes fully after the first lift. For PLACE, it opens halfway before the final approach.
    In **More settings**, set **Smooth moves (mm)** to 0 to 50. The page saves it for Single PICK, Single PLACE and Loop.
-   Zero keeps the stops. Older jobs use zero. The Arm review shows the value only when it is above zero.
-   A positive value lets PICK slow down before the final approach and PLACE speed up after the first lift without stopping.
-   The arm can start turning towards the travel pose before it reaches the top. It still stops above the item before descent and at every gripper step.
-   The IPC reduces the radius for short moves and tank clearance. If the corner check fails or is still busy, the arm stops at the top before turning.
-   The IPC checks the descent during alignment. A change in the start position can cause a new check.
-   Force mode keeps the separate start for the last descent. The lift can still use smooth moves.
+   Zero keeps the stops between moves. Older jobs use zero. The Arm review shows the value only when it is above zero.
+   If a swing bows more than 30 mm in the model, the arm can pass through one or two extra points without stopping.
+   This also applies at zero and on **Back to travel pose** after the lift. If no nearby joint solution fits, the swing stays direct.
+   With a positive value, the arm can turn straight into the fast descent on PICK and PLACE.
+   After the camera look, the IPC checks the turn and the descent together with the swing. It waits at most 1 s for them.
+   If a result is late, the path fails a check or space is short,
+   the arm swings as usual and stops above the slot. The log shows the reason in a `join` step.
+   On a joined path the IPC checks position and angle on the way down. It stops the arm if it is off line.
+   PICK can slow down for the last part and PLACE can speed up during the lift without stopping.
+   The arm can start turning towards travel before the top. Short moves and tank clearance can reduce the radius.
+   The arm still stops for each camera look and gripper step. In force mode it stops 20 mm above the slot to zero the sensor.
    To find the slot by touch, open **More settings**. Select **Force mode on the last descent**.
    Set **Contact force (N)** to 10 to 60. The default is 20.
    Set **Extra depth (mm)** to 0 to 20 below the taught height. The default is 5.
    The page saves both numbers. Each time you load the page, force mode is off.
-   When it is on, **Force mode is on.** stays next to Start.
+   In Dev mode, look next to **Arm** for **Force mode** and the two values.
    **Continue** uses the saved job settings, including force mode.
 4. Go to the e-stop. In Dev mode, turn on **Arm**. With Dev mode off, press **Select robot control** if necessary.
 5. Press **Start** for a loop. For a single job, press **PICK only if the gripper is empty** or **PLACE only if the gripper holds the item**.
@@ -195,11 +221,15 @@ The station proxy supplies project data only for this loop. It cannot start moti
    A minus sign means below the point. Both results start the usual gripper step.
    The first lift starts at the actual height. If the path below the point is too short, reduce **Extra depth**.
 
-With two projects, the AGV first drives to station A if it is not there. The IPC picks at A, calls station B and places the item at B.
-Each completed transfer reverses the direction. With one project, the AGV first drives to its station if it is not there. Then it stays parked. The IPC disarms and releases control at the limit.
-Check the step and transfer count below the setup. Check the item.
+The AGV first goes to A if necessary. One transfer is a PICK at one row and a PLACE at the next row.
+The next PICK starts at that row. The row after the last row is A.
+One Arm covers all transfers and trips. With the extra trip, the empty arm stays in the travel pose.
+The AGV stops at the selected station, then returns and stops at the last PLACE station.
+PICK reads the tag again. After the final PLACE the AGV stays there. The IPC disarms and releases control.
+After an interruption, **Continue** uses the saved row and trip direction, even if you change the setup.
+Check the step and transfer count above the setup. Check the item.
 The page gives the station of the last gripper reply when the job record has it.
-Open **More settings** for the job number.
+Open **Job details** for the last gripper reply and the job number.
 Tight and Open cannot prove grip or release.
 Closing the browser does not stop the loop. After you sign in, you can open Pick/place to see the same job.
 If a reply is missing, check the job ID. Do not repeat the request.
@@ -229,9 +259,21 @@ Set the pose on the pendant in Local mode. Set the pendant to Remote.
 Press **Read joints**. Check the six angles in radians. Press **Save travel pose** to replace the saved pose.
 Reading and saving the angles do not move the arm.
 
+For PICK and PLACE, read the swing check beside the boxes. Arm checks the same swings at the taught grip point.
+If a swing is blocked, read the tank, direction and part names. The message tells how far to lower the travel pose, if that helps.
+The camera can shift the grip point. The job checks the path again.
+
+If the way back fails after PICK, the arm holds the item above the tank.
+Use the pendant to move to a place with more space. Read and save the new travel pose as above.
+Select **Single PLACE** and the destination teaching. Check the item height and use **Arm** for the new job.
+**Continue** would repeat the interrupted PICK. It also refuses a changed travel pose.
+
 After an interruption, check the item. If necessary, set **Arm** and press **Move to travel pose**.
 The arm can lift straight up first. This move does not need Release Pause.
 The IPC uses the same saved travel pose for Pick/place and AGV travel. A failed save leaves the old pose in use.
+The arm uses the saved height with the item after PICK or before PLACE releases the item.
+After a PLACE Open reply it uses the empty height. If the state is unclear, it uses the height with the item.
+Continue uses the saved heights even if you change the fields.
 After a stopped PICK with a Loose reply, it closes Tight at the normal PICK closing height, then finishes the lift.
 If already at or above that height, it closes first. A later gripper command by hand stays in effect.
 To let the item go or to hold it, set **Arm** and press **Open gripper** or **Close gripper**. The arm does not move. Hold the item before you open the gripper.
@@ -487,9 +529,11 @@ After the search, hold **Confirm station 1** for 1 second on the IPC only if you
 In Dev mode, you can [confirm station 1 without a search](#confirm-station-1-without-a-search) if the IPC permits it.
 
 Station 17 on the double strip is a known AGV fault. It can occur after a search starts between stations 1 and 2.
-On the IPC, open **Power**. Hold **Shut down IPC**. When the IPC is off, switch the AGV off and on.
+Press the AGV e-stop. Push the AGV between stations 2 and 3. Clear the track. Release the e-stop.
+The AGV drives to station 1. If it does not move, press the green button on the AGV.
+If the AGV reports Pause or the fault occurs again, open **Power** on the IPC. Hold **Shut down IPC**.
+When the IPC is off, switch the AGV off and on.
 If the AGV is on the double strip after restart, you can confirm station 1 without a search.
-Otherwise, put the AGV between stations 2 and 3. Start the search again.
 
 ## AGV status and battery history
 
@@ -834,7 +878,7 @@ Press **Start stage**. Press **Arm for this job** to start motion or **Cancel** 
 
 ## Drafts and holds in both modes
 
-When you change pages, the console keeps projects A and B and the draft limits.
+When you change pages, the console keeps the rows, the trip and the draft limits.
 It reads the project list again and checks the selections and limits before use.
 If the read fails, check the station link. Select **Retry**.
 Check the transfer count. In Dev mode, the next **Start** can use the same page Arm for 10 minutes.
@@ -920,7 +964,7 @@ For a body camera only, keep **Use the arm camera after the body camera** clear.
 The console shows the saved camera plan. Its IPC stage cannot save the arm reference.
 For two cameras, select this check box and an arm reference without a station or tank.
 Use the same board, manifest and robot. Select **Save location** after each new capture.
-Read the camera sequence for A and B in Pick/place and the loop. Keep the AGV parked for each capture.
+Read the camera sequence for each teaching in Pick/place and the loop. Keep the AGV parked for each capture.
 Start at the source with the robot at the travel pose. Use the existing Arm control once.
 An arm camera station keeps its saved observation pose. A body camera station reads the board first.
 If the arm camera is also in use, the robot moves to the calculated view for one more capture.

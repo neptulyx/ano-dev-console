@@ -800,8 +800,21 @@ export function useAgv(isAgv, pickRoute, operatorReadOnly) {
     persistJournal();
   }
 
+  const livePose = shallowRef(null);
+  let nextPose = 0, expiry;
+  async function readPose() {
+    const start = now(), next = Math.max(start + 150, nextPose + 300);
+    nextPose = Infinity;
+    const { pose } = await request('/api/robot-joints', null, 800).catch(() => ({}));
+    const left = start + pose?.valid_for_ms - now();
+    clearTimeout(expiry);
+    livePose.value = left > 0 ? pose.joints_rad : null;
+    if (livePose.value) expiry = setTimeout(() => livePose.value = null, left);
+    nextPose = next;
+  }
   function tick() {
     clock.value = now();
+    if (pickRoute?.value && !document.hidden && clock.value >= nextPose) void readPose();
     void refresh();
     void refreshState();
   }
@@ -849,6 +862,7 @@ export function useAgv(isAgv, pickRoute, operatorReadOnly) {
   // Changes with each new Stop. A button with this key is replaced, so a started press cannot confirm the new Stop.
   const stopKey = computed(() => [state.value.executor_boot, state.value.executor_session, state.value.stop_generation, state.value.staff_stop_ticket?.stop_id].join('/'));
   return reactive({
+    livePose,
     stopKey,
     state, capability, form, commands, ports, age, sampleElapsed, stale, freshReport, recoveryReport, displayReport, managedLink, unmanagedLink, connectionState, connectionLabel, connectionDetail, alarms,
     stationStarting,

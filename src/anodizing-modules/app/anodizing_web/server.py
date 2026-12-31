@@ -360,6 +360,9 @@ p:last-child { margin-bottom: 0; }
             return self.send_asset(data, 'text/javascript; charset=utf-8', mtime=mtime)
         if path == '/api/agv-bluetooth':
             return self.reply(200, self.server.bluetooth_status())
+        if path == '/api/robot-joints' and (link := self.server.executor_link):
+            try: return self.reply(200, link.client('robot-joints'))
+            except (OSError, ValueError): return self.reply(200, {'pose': None})
         if path in ('/preview/UR-MODEL-NOTICE.txt', '/preview/THREE-LICENSE.txt'):
             return self._preview_asset(path.removeprefix('/preview/'))
         if self.server.station.path and path not in (
@@ -422,6 +425,7 @@ p:last-child { margin-bottom: 0; }
         state['module_arm_enrolled'] = self.operator_enrollment() is not None
         if not state['module_arm_enrolled']:
             state.pop('pick_place_loop', None)
+            state.pop('review_blocked', None)
             state.pop('staff_stop_available', None)
             state.pop('staff_stop_ticket', None)
         if not self.operator_key_required or not state['module_arm_enrolled']:

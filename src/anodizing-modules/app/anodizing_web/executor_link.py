@@ -1478,6 +1478,7 @@ class ExecutorLink:
                 and state.get('executor_reachable') and state.get('executor_control_compatible')
                 and health.get('job_types', {}).get('pick_place_loop') == 1)
             state['pick_place_loop'] = deepcopy(self.loop_run)
+            state['review_blocked'] = getattr(self, 'review_blocked', None)
             age = state['status_age_s']
             for field, adjustment in (('heartbeat_age_s', elapsed), ('lease_remaining_s', -elapsed),
                                       ('arm_confirmation_remaining_s', -elapsed)):
@@ -2206,12 +2207,14 @@ class ExecutorLink:
         acquired_at = feedback_clock()
         status = None
         try:
+            self.review_blocked = None
             status = self.request('arm', identity)
             applied = self._apply(status, acquired_at=acquired_at) or self.status()
             if (not applied['armed'] or applied.get('armed_for') != ROBOT_OWNER or self.robot_lease is not lease
                     or applied['stop_generation'] != generation or not applied.get('module_attestation')):
                 raise ValueError('Check the IPC Arm reply before you start the loop.')
         except Exception as exc:
+            self.review_blocked = getattr(exc, 'blocked', None)
             # A plain ValueError without a status is a clear refusal: nothing is armed.
             # After any other fault, Stop also invalidates a delayed Arm request for this generation.
             if type(exc) is not ValueError or status is not None:

@@ -7,7 +7,7 @@ Use the ID when requesting a UI change, for example “make `agv.stop` bigger”
 Select one item in a repeated control by its key, for example `[data-ui="agv.call.station"][data-ui-key="2"]`.
 Some keys identify records or choices from the current data. OpenVue select options use `select.option` and the option value.
 
-232 registered IDs.
+238 registered IDs.
 
 | ID | Description | Source |
 | --- | --- | --- |
@@ -197,10 +197,13 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `layout.navigation.toggle` | Toggle the narrow topbar menu | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
 | `layout.sidebar` | Topbar navigation links | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
 | `loop.action` | Select PICK and PLACE or a single step | [PickLoop.vue](PickLoop.vue) |
+| `loop.add` | Add a station to the loop | [PickLoop.vue](PickLoop.vue) |
 | `loop.arm` | Approves loop movement for this page in Dev mode. | [AgvOwnership.vue](AgvOwnership.vue) |
+| `loop.blocked` | Switch between the blocked move and the live arm | [PickLoop.vue](PickLoop.vue) |
 | `loop.contact` | Use force mode on the last descent | [PickLoop.vue](PickLoop.vue) |
 | `loop.contact.input` | Force mode setting | [PickLoop.vue](PickLoop.vue) |
 | `loop.continue` | Review the interrupted step | [AgvOwnership.vue](AgvOwnership.vue) |
+| `loop.details` | Open or close the details of the last Pick/place job | [PickLoop.vue](PickLoop.vue) |
 | `loop.force` | Show the force at the tool | [PickLoop.vue](PickLoop.vue) |
 | `loop.gripper` | Open or close the gripper. The arm does not move | [AgvOwnership.vue](AgvOwnership.vue) |
 | `loop.height` | Set the distance from the grip point to the bottom of the item | [PickLoop.vue](PickLoop.vue) |
@@ -208,10 +211,13 @@ Some keys identify records or choices from the current data. OpenVue select opti
 | `loop.item` | Select the item box in the gripper | [PickLoop.vue](PickLoop.vue) |
 | `loop.more` | Show the motion limits of the loop | [PickLoop.vue](PickLoop.vue) |
 | `loop.panel` | Pick/place loop | [PickLoop.vue](PickLoop.vue) |
+| `loop.remove` | Remove this station from the loop | [PickLoop.vue](PickLoop.vue) |
 | `loop.retry` | Read the projects again | [PickLoop.vue](PickLoop.vue) |
 | `loop.start` | Review the new loop | [AgvOwnership.vue](AgvOwnership.vue) |
 | `loop.transfers` | Number of transfers | [PickLoop.vue](PickLoop.vue) |
 | `loop.travel` | Move to travel pose | [AgvOwnership.vue](AgvOwnership.vue) |
+| `loop.via` | Select the trip between PLACE and PICK | [PickLoop.vue](PickLoop.vue) |
+| `loop.views` | Show or hide the tank views | [PickLoop.vue](PickLoop.vue) |
 | `nav.agv` | Open AGV commissioning | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
 | `nav.calibration` | Open Calibration | [layout/AppTopbar.vue](layout/AppTopbar.vue) |
 | `nav.config` | Open the Config page | [layout/AppTopbar.vue](layout/AppTopbar.vue) |

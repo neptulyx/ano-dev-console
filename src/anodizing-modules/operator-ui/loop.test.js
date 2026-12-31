@@ -313,14 +313,16 @@ it.each([true, false])('keeps page Arm for the next Start only in Dev mode (%s)'
       await wrapper.get('[data-ui="agv.arm.confirm"]').trigger('click');
     }
     await flushPromises();
-    const plan = agv.post.mock.calls[0][0].module_attestation.loop;
+    const arms = () => agv.post.mock.calls.map(([body]) => body).filter(body => body.action === 'arm');
+    const plan = arms()[0].module_attestation.loop;
+    if (dev) expect(agv.post.mock.calls[0][0].action).toBe('claim_owner');  // The shown lease can be from before a console restart.
     agv.state.pick_place_loop = { ...plan, job: { job_id: plan.job_id, state: 'done', outcome: 'succeeded' } };
     await flushPromises();
     vi.advanceTimersByTime(599999);
     expect(armed.value).toBe(dev);
     await start();
     await flushPromises();
-    expect(agv.post).toHaveBeenCalledTimes(dev ? 2 : 1);
+    expect(arms()).toHaveLength(dev ? 2 : 1);
     expect(wrapper.find('#module-arm-operator').exists()).toBe(!dev);
     vi.advanceTimersByTime(1);
     expect(armed.value).toBe(false);
@@ -388,18 +390,28 @@ it('picks and places back at one tank with one project', async () => {
   const blend = wrapper.get('[data-ui-key="blend"]');
   expect(blend.element.value).toBe('0');
   await blend.setValue('20');
+  const side = wrapper.get('[data-ui-key="vertical_empty_mm"]');
+  expect(side.attributes('placeholder')).toBe('200 (automatic)');
+  expect(wrapper.text()).toContain('Vertical with item200 mm');
+  await side.setValue('99');
+  expect(side.element.closest('label').textContent).toContain('100 to 1300');
   await wrapper.get(depth).setValue('6');
   await wrapper.get('[data-ui-key="finalApproach"]').setValue('50');
+  await wrapper.get('[data-ui-key="vertical_empty_mm"]').setValue('60');
+  expect(wrapper.get('[data-ui-key="jointEmpty"]').attributes('placeholder')).toBe('3 (same)');
+  await wrapper.get('[data-ui-key="jointEmpty"]').setValue('60');
   await wrapper.get('[data-ui="loop.more"]').trigger('click');
   expect(wrapper.text()).toContain('Force mode is on.');
   expect(JSON.parse(localStorage.getItem('ano-loop-setup')).finalApproach).toBe('50');
   await wrapper.get('[data-ui="loop.start"]').trigger('click');
   expect(wrapper.get('[data-ui="agv.arm.attestation"]').text()).toContain('Smooth moves 20 mm');
+  expect(wrapper.get('[data-ui="agv.arm.attestation"]').text()).toContain('Vertical without item 60 mm, with item 160 mm');
+  expect(wrapper.get('[data-ui="agv.arm.attestation"]').text()).toContain('Joint speed without item 60 °/s, with item 3 °/s');
   await wrapper.get('#module-arm-operator').setValue('operator');
   await wrapper.get('[data-ui="agv.arm.confirm"]').trigger('click');
   expect(agv.post.mock.calls.at(-1)[0].module_attestation.loop.params).toMatchObject({
     project: 'A', place_project: 'A', station_a: 2, station_b: 2, tank_a: 1, tank_b: 1, collision_scene: 'scene.json', speed_mm_s: 10, item_speed_mm_s: 10, fast_speed_mm_s: 30, fast_item_speed_mm_s: 30, final_approach_mm: 50, item_height_mm: 100,
-    blend_mm: 20, contact_force_n: 26, contact_extra_mm: 6 });
+    joint_speed_deg_s: 3, joint_empty_speed_deg_s: 60, vertical_empty_mm: 60, blend_mm: 20, contact_force_n: 26, contact_extra_mm: 6 });
   wrapper.unmount();
   const page = mount(PickLoop, { props: { agv }, global: { plugins: [OpenVue] } });
   await flushPromises();
@@ -408,6 +420,7 @@ it('picks and places back at one tank with one project', async () => {
   await page.get(toggle).setValue(true);
   expect(page.get(force).element.value).toBe('26');
   expect(page.get('[data-ui-key="blend"]').element.value).toBe('20');
+  expect(page.get('[data-ui-key="vertical_empty_mm"]').element.value).toBe('60');
   expect(page.get(depth).element.value).toBe('6');
   page.unmount();
 });
@@ -438,9 +451,9 @@ it('reviews both grips up to 1200 mm and uses the current tank for travel', asyn
   expect(w.get('[data-ui="loop.start"]').element.disabled).toBe(true);
   await height.setValue('1200');
   expect(w.get('[data-ui="loop.start"]').element.disabled).toBe(false);
-  const previews = w.findAllComponents({ name: 'BoxView' }).map(view => view.props('body'));
+  const previews = w.findAllComponents({ name: 'BoxView' }).filter(view => !view.props('live')).map(view => view.props('body'));
   expect(previews).toMatchObject([{ project: 'A', item_height_mm: 1200 }, { project: 'B', item_height_mm: 1200 }]);
-  const view = w.findAllComponents({ name: 'BoxView' })[1];
+  const view = w.findAllComponents({ name: 'BoxView' }).filter(view => !view.props('live'))[1];
   view.vm.$emit('limit', 'Check the lift at tank 2.');
   await flushPromises();
   expect(w.get('[data-ui="loop.start"]').element.disabled).toBe(true);
@@ -509,6 +522,7 @@ it('explains Continue from the saved step and separates a gripper reply from pro
   const wrapper = mount(PickLoop, { props: { agv }, global: { plugins: [OpenVue] } });
   await flushPromises();
   const controls = wrapper.get('[data-ui="agv.owner.panel"]');
+  expect(wrapper.get('.run-status').text()).toContain('travel pose. Continue repeats');
   expect(controls.text()).toContain('Continue to station 2, then PLACE');
   expect(controls.text()).toContain('Spare');
   const saved = agv.state.pick_place_loop.job.checkpoint.loop;
@@ -576,7 +590,221 @@ it('puts the next action beside an arm connection failure in Pick/place', async 
   const wrapper = mount(PickLoop, { props: { agv }, global: { plugins: [OpenVue] } });
   await flushPromises();
   expect(wrapper.get('.run-status').text()).toContain('The arm needs Remote mode. Set the pendant to Remote.');
-  expect(wrapper.get('.run-status').text()).not.toContain('RTDE');
+  expect(wrapper.findAll('.run-status > p').map(p => p.text()).join()).not.toContain('RTDE');  // Job details has the original report.
   expect(wrapper.text()).toContain(error);
   wrapper.unmount();
+});
+
+it('shows only the live arm until a refusal, and keeps the selected view across status reads', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const params = {project:'A',place_project:'B',station_a:2,station_b:3,tank_a:1,tank_b:2,collision_scene:'scene.json'};
+  const agv = reactive({ state: {pick_place_loop:{job_id:'run',params,job:{job_id:'run',state:'active'}}},
+    freshReport: {station_arrival:true,current_station:3}, armReason:'', feedback:vi.fn(),post:vi.fn() });
+  const w = mount(PickLoop, { props: { agv }, global: { plugins:[OpenVue] } });
+  await flushPromises();
+  const panel = () => w.get('.live-arm');
+  expect(panel().text()).toContain('Arm now');
+  expect(panel().text()).toContain('No live arm data');
+  expect(w.find('[data-ui="loop.blocked"]').exists()).toBe(false);
+  expect(panel().findComponent({name:'BoxView'}).props('body').project).toBe('B');
+  const blocked = {move:'Back to travel pose', parts:['forearm_link','tool'], tank:1, joints_rad:[1,2,3,4,5,6], gap_mm:5, need_mm:16};
+  const job = agv.state.pick_place_loop.job;
+  job.grip_open = true;
+  await flushPromises();
+  expect(panel().findComponent({name:'BoxView'}).props('empty')).toBe(true);
+  job.grip_open = false;
+  await flushPromises();
+  expect(panel().findComponent({name:'BoxView'}).props('empty')).toBe(false);
+  Object.assign(job, {outcome:'failed', result:{blocked}});
+  await flushPromises();
+  expect(panel().findComponent({name:'BoxView'}).props('body').project).toBe('A');
+  expect(panel().text()).toContain('Back to travel pose is blocked. Forearm and Gripper: 5 mm. The check needs 16 mm.');
+  await w.get('[data-ui="loop.blocked"]').trigger('click');
+  job.result = {blocked:{...blocked}};
+  await flushPromises();
+  expect(panel().text()).toContain('Show blocked move');
+  await w.get('[data-ui="loop.blocked"]').trigger('click');
+  expect(panel().text()).toContain('Show arm now');
+  agv.state.review_blocked = {...blocked, move:'Lift'};
+  await flushPromises();
+  expect(panel().text()).toContain('Lift is blocked.');
+});
+
+async function mountRing(draft, job) {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const agv = reactive({ state: { job_gateway: true, loop_available: true, module_arm_enrolled: true,
+    owner: 'dev-console-robot', module_lease_id: 'current', pick_place_loop: job }, maximumStation: 5,
+    freshReport: { stopped: true, actual_speed_m_h: 0, station_arrival: true, current_station: 2 },
+    armReason: '', feedback: vi.fn(), post: vi.fn() });
+  request.mockResolvedValueOnce({ projects: ['A','B','D','E'].map((project, i) => ({ project, station: i+2, tank: i+1 })) });
+  const w = mount(PickLoop, { props: { agv, draft }, global: { plugins: [OpenVue] } });
+  await flushPromises();
+  return w;
+}
+
+it('adds and removes stations, saves the ring and trip, and keeps the two-row format', async () => {
+  let w = await mountRing({ A:'A', B:'B', scene:'scene.json', transfers:'12' });
+  const plan = () => w.getComponent({ name:'AgvOwnership' }).props('loop').params;
+  const add = () => w.get('[data-ui="loop.add"]').trigger('click');
+  const remove = () => w.findAll('[data-ui="loop.remove"]');
+  const choices = () => w.findAllComponents({ name:'ProjectChoice' });
+  const select = async (index, name) => { choices()[index].vm.$emit('choose', name); await flushPromises(); };
+  const via = () => w.getComponent('[data-ui="loop.via"]');
+  const old = plan();
+  expect(old.station_b).toBe(3);
+  expect(old).not.toHaveProperty('extra_rows');
+  expect(old).not.toHaveProperty('via_station');
+  expect(remove()).toHaveLength(0);
+  await add();
+  expect(w.get('[data-ui="loop.start"]').element.disabled).toBe(true);
+  expect(w.get('[data-ui="loop.travel"]').element.disabled).toBe(false);
+  await select(2, 'A');
+  expect(w.text()).toContain('full slot');
+  await select(2, 'D');
+  expect(via().props('options').map(o => o.value)).toEqual([0,1,5]);
+  via().vm.$emit('update:modelValue', 1);
+  await flushPromises();
+  w.unmount();
+  w = await mountRing();
+  expect(choices().map(c => c.props('path'))).toEqual(['A','B','D']);
+  expect(plan()).toEqual({ ...old, extra_rows:[{ project:'D', station:4, tank:3 }], via_station:1 });
+  await add();
+  await select(3,'B');
+  expect(w.findAllComponents({name:'BoxView'})).toHaveLength(4);  // Arm now and one for each teaching.
+  for (let i=4; i<8; i++) await add();
+  expect(choices()).toHaveLength(8);
+  expect(w.find('[data-ui="loop.add"]').exists()).toBe(false);
+  while (remove().length > 4) await remove().at(-1).trigger('click');
+  await remove()[1].trigger('click');
+  expect(choices().map(c => c.props('path'))).toEqual(['A','D','B']);
+  await remove()[1].trigger('click');
+  via().vm.$emit('update:modelValue', 0);
+  await flushPromises();
+  expect(plan()).toEqual(old);
+  for (const field of ['C','count','via']) expect(JSON.parse(localStorage.getItem('ano-loop-setup'))).not.toHaveProperty(field);
+  w.unmount();
+});
+
+it('covers the extra trip of a one-tank loop with the same Arm', async () => {
+  const w = await mountRing({ A:'A', B:'A', scene:'scene.json', transfers:'3', via:1 });
+  await w.get('[data-ui="loop.start"]').trigger('click');
+  const review = w.get('[data-ui="agv.arm.attestation"]').text();
+  expect(review).toContain('Drive to station 1 and back');
+  expect(review).toContain('The tanks are clear.');
+  w.unmount();
+});
+
+it('shows the saved direction and row after reload even if the setup changed', async () => {
+  const params = { project:'A', place_project:'B', station_a:2, station_b:3, tank_a:1, tank_b:2, transfers:12,
+    extra_rows:[{ project:'D', station:4, tank:3 }], via_station:1 };
+  const job = reactive({ state:'running', job_id:'ring', checkpoint:{ loop:{ source:'C', target:'A', step:'away', completed:2 } } });
+  const w = await mountRing({A:'B'}, { params, job });
+  expect(w.text()).toContain('Transfer 3 of 12. Drive to station 1 and back before PICK at station 4');
+  job.checkpoint.loop.step = 'back';
+  Object.assign(job, { state:'done', outcome:'failed' });
+  await flushPromises();
+  expect(w.get('[data-ui="agv.owner.panel"]').text()).toContain('Drive back to station 4 before PICK');
+  w.unmount();
+});
+
+it('keeps tank data while closed, opens for a limit and saves both choices', async () => {
+  let w = await mountRing({ A:'A', B:'B', scene:'scene.json' });
+  const toggle = () => w.get('[data-ui="loop.views"]');
+  const tanks = () => w.findAllComponents({name:'BoxView'}).filter(v => !v.props('live'));
+  expect(toggle().text()).toContain('Tank views · 1, 2');
+  expect(toggle().attributes('aria-expanded')).toBe('false');
+  expect(tanks().map(v => v.props('collapsed'))).toEqual([true,true]);
+  expect(w.get('.live-arm').getComponent({name:'BoxView'}).props('collapsed')).toBe(false);
+  tanks()[0].vm.$emit('grip', '1, 2, 3');
+  tanks()[1].vm.$emit('grip', '4, 5, 6');
+  await flushPromises();
+  expect(w.getComponent('[data-ui="agv.owner.panel"]').vm.$props.loop.grip).toBe('1, 2, 3 / 4, 5, 6');
+  tanks()[1].vm.$emit('limit', 'Check the lift at tank 2.');
+  await flushPromises();
+  expect(toggle().attributes('aria-expanded')).toBe('true');
+  expect(w.get('[data-ui="loop.start"]').element.disabled).toBe(true);
+  await toggle().trigger('click');
+  expect(w.get('[data-ui="loop.start"]').element.disabled).toBe(true);
+  expect(JSON.parse(localStorage.getItem('ano-loop-setup')).viewsOpen).toBe(false);
+  await toggle().trigger('click');
+  w.unmount();
+  w = await mountRing({});
+  expect(toggle().attributes('aria-expanded')).toBe('true');
+  await w.get('[data-ui="loop.height"]').setValue('1201');
+  await w.get('[data-ui="loop.height"]').setValue('1100');
+  expect(w.getComponent('[data-ui="agv.owner.panel"]').vm.$props.loop.grip).not.toContain('1, 2, 3');
+  w.unmount();
+});
+
+it('names the saved tank for Single PLACE before, during and after the B step', async () => {
+  const params = { project:'B', only:'PLACE', station_a:3, tank_a:2 };
+  const w = await mountRing({ A:'A' }, { params, job:{job_id:'saved', state:'running'} });
+  const title = () => w.get('.run-status > p').text();
+  expect.soft(title()).toContain('Tank 2');
+  const job = w.props('agv').state.pick_place_loop.job;
+  job.checkpoint = { loop:{ step:'place', source:'A', target:'B', completed:0 } };
+  await flushPromises();
+  expect.soft(title()).toContain('Station 3 · Tank 2');
+  job.checkpoint.loop.step = 'done';
+  await flushPromises();
+  expect.soft(title()).toContain('Tank 2');
+  expect(w.get('.run-status > p').attributes('aria-details')).toBe('loop-report-saved');
+  w.unmount();
+});
+
+it('marks an old IPC job report and removes the current force', async () => {
+  const w = await mountRing({}, {params:{project:'A'}, job:{state:'running'}});
+  const agv = w.props('agv');
+  Object.assign(agv.state, { executor_reachable:true, ipc_status_age_s:1, arm_force:{now:9,highest:21} });
+  agv.sampleElapsed = 0;
+  await flushPromises();
+  expect(w.find('[data-ui="loop.force"]').exists()).toBe(true);
+  agv.sampleElapsed = 4;
+  await flushPromises();
+  expect(w.get('.run-status > p').text()).not.toContain('Last report');
+  agv.sampleElapsed = 10;
+  await flushPromises();
+  expect(w.find('[data-ui="loop.force"]').exists()).toBe(false);
+  expect(w.get('.run-status > p').text()).toContain('Last report');
+  w.unmount();
+});
+
+it('does not suggest travel when the return is blocked', async () => {
+  const blocked = {move:'Back to travel pose', parts:['tool','base_link'], gap_mm:3, need_mm:7};
+  const w = await mountRing({}, { params:{project:'A',only:'PICK',tank_a:1,station_a:2},
+    job:{job_id:'saved', outcome:'failed', checkpoint:{loop:{step:'pick'}}, result:{blocked}} });
+  expect(w.get('.run-status').text()).not.toContain('press Move to travel pose');
+  w.props('agv').state.executor_health = {single_step:true};
+  await flushPromises();
+  expect(w.get('.run-status').text()).not.toContain('Select Single PICK');
+  w.unmount();
+});
+
+it('shows a refused robot claim even before the page has control', async () => {
+  const w = await mountRing({ A:'A', scene:'scene.json' });
+  const agv = w.props('agv');
+  Object.assign(agv.state, { dev_mode:true, owner:null, module_lease_id:null });
+  agv.feedback = id => id === 'job-owner-robot' ? {tone:'failed', text:'Change job owner refused.'} : null;
+  await flushPromises();
+  expect(w.get('[data-ui="agv.owner.panel"]').text()).toContain('Change job owner refused.');
+  w.unmount();
+});
+
+it('shows the actual station and speed in the travel review', async () => {
+  const w = await mountRing({ A:'A', scene:'scene.json' });
+  await w.get('[data-ui="loop.travel"]').trigger('click');
+  const review = w.get('[data-ui="agv.arm.attestation"]').text();
+  expect(review).toContain('Station 2');
+  expect(review).toContain('10 mm/s');
+  expect(review).not.toContain('Transfers');
+  w.unmount();
+});
+
+it('names remove buttons by row letter and the Single teaching by action', async () => {
+  const w = await mountRing({ A:'A', B:'B', C:'D', count:3, only:'PICK' });
+  expect.soft(w.get('[data-ui="loop.remove"]').attributes('aria-label')).toBe('Remove row A');
+  w.props('agv').state.executor_health = {single_step:true};
+  await flushPromises();
+  expect(w.get('[data-ui="project.saved"] [role="combobox"]').attributes('aria-label')).toBe('Pick from');
+  w.unmount();
 });

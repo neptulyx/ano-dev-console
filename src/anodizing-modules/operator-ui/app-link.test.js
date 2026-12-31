@@ -371,10 +371,10 @@ it('shows the shared loop in Pick/place and sends Escape through priority Stop w
       job: { state: 'running', checkpoint: { loop: { source: 'A', target: 'B', step: 'pick', completed: 0 } } } },
   });
   await navigate('pick-place');
-  expect(app.get('[data-ui="safety.panel"]').html()).toContain('loop-shared');
+  expect(app.get('.run-status').html()).toContain('loop-shared');
   await navigate('teaching');
   await navigate('pick-place');
-  expect(app.get('[data-ui="safety.panel"]').text()).toContain('Tank 7');
+  expect(app.get('.run-status').text()).toContain('Transfer 1 of 2. PICK at station 2 · Tank 7');
   await escape();
   const posts = calls.filter(([, options]) => options.body).map(([path, options]) => [path, JSON.parse(options.body)]);
   expect(posts.filter(([, body]) => body.command === 'stop')).toEqual([['/api/agv', expect.objectContaining({action:'send'})]]);

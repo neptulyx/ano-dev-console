@@ -8,7 +8,7 @@ from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Requ
 
 from .ipc_protocol import AdmissionRefused
 
-READ_OPERATIONS = {'health', 'status', 'jobs', 'battery-history'}
+READ_OPERATIONS = {'health', 'status', 'jobs', 'battery-history', 'robot-joints'}
 
 
 def calibration_key(operator_key):

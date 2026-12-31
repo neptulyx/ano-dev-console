@@ -261,6 +261,8 @@ def _validate_reply(operation, value):
         _validate_stop(value)
     elif operation == 'submit':
         _validate_job_evidence(value)
+    elif operation == 'robot-joints':
+        _reply_fields(value, pose=(dict, empty))
     elif operation == 'jobs':
         _reply_fields(value, jobs=(list,))
         for job in value['jobs']:
@@ -483,7 +485,9 @@ class Client(JobClient):
             if reply.status != 200:
                 if value.get('admitted') is False:
                     raise AdmissionRefused(value['job_id'], value['error'])
-                raise ValueError(value.get('error', 'IPC executor refused the request.'))
+                error = ValueError(value.get('error', 'IPC executor refused the request.'))
+                error.blocked = value.get('blocked')
+                raise error
             return value
         except HTTPException as exc:
             raise OSError('Interrupted IPC executor response.') from exc

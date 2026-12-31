@@ -1,5 +1,6 @@
 <script setup>
 import { nameOf } from '@station/nameOf';
+import { verticalLoaded } from '@station/boxView';
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import Card from 'openvue/card';
 import Dialog from 'openvue/dialog';
@@ -178,14 +179,15 @@ const startWhy = computed(() => !loop ? '' : blockOf(loop.params) || loop.reason
 const continueWhy = computed(() => !loop ? '' : blockOf(loop.resume) || oneStep.value && pageArmReason() || '');
 const poseWhy = computed(() => !loop ? '' : loopBlock.value || loop.pose?.reason || oneStep.value && pageArmReason() || '');
 // The Stop column already names the target and the action for this Pause.
-const startWhyId = computed(() => agv.state.executor_link && !agv.operatorReadOnly && releaseTarget(agv) &&
+const startWhyId = computed(() => oneStep.value && !pageArmed.value && startWhy.value === pageArmReason() ? 'loop-arm-help' :
+  agv.state.executor_link && !agv.operatorReadOnly && releaseTarget(agv) &&
   startWhy.value === pauseAdvice(agv) ? 'pause-path' : undefined);
-const poseWhyId = computed(() => poseWhy.value && poseWhy.value === startWhy.value ? 'agv-start-why' : undefined);  // Show a shared reason one time.
+const poseWhyId = computed(() => poseWhy.value && poseWhy.value === startWhy.value ? startWhyId.value || 'agv-start-why' : undefined);  // Show a shared reason one time.
 watch(() => JSON.stringify([loop, agv.idleWait ? '' : loopBlock.value]), () => { armConfirmation.value = null; armOperator.value = ''; }, { flush: 'sync' });
 function reviewLoop(params) {
   if (!params || blockOf(params)) return;
   const plan = { job_id: crypto.randomUUID(), params };
-  if (!params.pose && (params.station_a !== params.station_b || !agv.freshReport?.station_arrival ||
+  if (!params.pose && (params.station_a !== params.station_b || params.via_station && params.transfers > 1 || !agv.freshReport?.station_arrival ||
       agv.freshReport.current_station !== params.station_a)) plan.tanks_clear_equipment_off = true;
   armConfirmation.value = { ...armReview.value, plan };
   nextTick(() => armHeading.value?.focus());
@@ -206,7 +208,8 @@ async function startLoop(params) {
   if (!oneStep.value) return reviewLoop(params);
   if (!pageArmed.value || blockOf(params)) return;
   const plan = JSON.stringify(params), approval = disarms.value;
-  if (!robotArm.value && !await claim(robotOwner, 'job-owner-robot')) return;
+  // After a console restart the shown lease can belong to the old session. The claim keeps a lease that we have.
+  if (!await claim(robotOwner, 'job-owner-robot')) return;
   if (approval !== disarms.value || plan !== JSON.stringify(params.pose ? { ...loop.pose.params, pose: params.pose } : params.continue_from ? loop.resume : loop.params)) return;
   reviewLoop(params);
   confirmNow();
@@ -276,10 +279,6 @@ async function requestArm(event) {
         <OperatorButton explain fluid outlined data-ui="agv.owner.robot" v-if="showRobotChoice"
           id="job-owner-robot" label="Select robot control" :why="ownerReason" why-id="agv-owner-reason" :outcome="agv.feedback('job-owner-robot')"
           @press="robotChosen = true; agv.post({ action: 'claim_owner', owner: robotOwner }, 'job-owner-robot')" />
-        <OperatorButton explain fluid outlined data-ui="agv.owner.robot.release" v-if="robotArm"
-          id="job-owner-robot-release" label="Release robot control" :why="agv.operatorKeyReason || (agv.busy ? 'Wait for the current request.' : '')"
-          :outcome="agv.feedback('job-owner-robot')"
-          @press="agv.post({ action: 'claim_owner', owner: null }, 'job-owner-robot')" />
         <OperatorButton explain fluid outlined data-ui="agv.owner.release" v-if="agv.state.owner && !externalOwner && !robotArm && !(loop && oneStep)" id="job-owner-release" label="Release owner" :why="ownerReason" :why-id="checkReason ? 'agv-owner-check-reason' : 'agv-owner-reason'"
           :outcome="agv.feedback('job-owner-release')" @press="agv.post({ action: 'claim_owner', owner: null }, 'job-owner-release')" />
         <OperatorButton explain fluid outlined data-ui="agv.owner.takeback" v-if="externalOwner && !(oneStep && robotArm)" id="take-back-control"
@@ -301,11 +300,10 @@ async function requestArm(event) {
       <div v-if="loop && !agv.armed" class="loop-actions grid gap-2">
         <div v-if="oneStep" class="operator-arm" :class="{ armed: pageArmed }">
           <label for="loop-arm"><ToggleSwitch input-id="loop-arm" :pt="{ input: { 'data-ui': 'loop.arm' } }" :model-value="pageArmed" @update:model-value="setArm" /> {{ pageArmed ? 'Disarm' : 'Arm' }}</label>
-          <small>Arm permits motion. You are at the e-stop. The path and doors are clear. The TCP and Tool box are correct. For an AGV trip, the tanks are clear and the equipment is off.</small>
+          <strong v-if="loop.forceMode" class="text-sm">Force mode{{ loop.params ? ` · ${loop.params.contact_force_n} N · ${loop.params.contact_extra_mm} mm` : ' is on.' }}</strong>
+          <small id="loop-arm-help">{{ pageArmReason() || 'Arm permits motion.' }} You are at the e-stop. The path and doors are clear. The TCP and Tool box are correct. For an AGV trip, the tanks are clear and the equipment is off.</small>
         </div>
-        <small v-if="loop.resume" class="saved-step"><strong>{{ loop.savedAction }}<template v-if="loop.resume.contact_force_n"> · Continue with force mode. {{ loop.resume.contact_force_n }} N · {{ loop.resume.contact_extra_mm ?? 5 }} mm</template></strong><template v-if="loop.savedTool"> · Boxes {{ loop.savedTool }}</template></small>
-        <OperatorButton v-if="loop.resume" :motion="oneStep" fluid id="continue" data-ui="loop.continue" label="Continue" :why="continueWhy" :why-id="continueWhy && continueWhy === startWhy ? startWhyId || 'agv-start-why' : undefined" @press="startLoop(loop.resume)" />
-        <strong v-if="loop.forceMode">Force mode is on.{{ oneStep && loop.params ? ` ${loop.params.contact_force_n} N · ${loop.params.contact_extra_mm} mm` : '' }}</strong>
+        <strong v-if="loop.forceMode && !oneStep">Force mode is on.</strong>
         <OperatorButton :motion="oneStep" fluid id="start" data-ui="loop.start" :label="loop.start || 'Start'" :why="startWhy" :why-id="startWhyId" @press="startLoop(loop.params)" />
         <OperatorButton v-if="loop.pose" :motion="oneStep" fluid id="travel-pose" data-ui="loop.travel" label="Move to travel pose" :why="poseWhy" :why-id="poseWhyId" @press="startLoop(loop.pose.params)" />
         <div v-if="loop.pose" class="grid grid-cols-2 gap-2" role="group" aria-label="Gripper">
@@ -313,6 +311,8 @@ async function requestArm(event) {
             :why="poseWhy" :why-id="poseWhyId || (poseWhy ? 'agv-travel-pose-why' : undefined)" @press="startLoop({ ...loop.pose.params, pose })" />
           <small class="col-span-2">Hold the item before you press Open gripper.</small>
         </div>
+        <small v-if="loop.resume" class="saved-step"><strong>{{ loop.savedAction }}<template v-if="loop.resume.contact_force_n"> · Force mode {{ loop.resume.contact_force_n }} N · {{ loop.resume.contact_extra_mm ?? 5 }} mm</template></strong><template v-if="loop.savedTool"> · Boxes {{ loop.savedTool }}</template></small>
+        <OperatorButton v-if="loop.resume" :motion="oneStep" fluid id="continue" data-ui="loop.continue" label="Continue" :why="continueWhy" :why-id="continueWhy && continueWhy === startWhy ? startWhyId || 'agv-start-why' : undefined" @press="startLoop(loop.resume)" />
       </div>
       <label v-else for="agv-armed" class="check">
         <ToggleSwitch input-id="agv-armed" :model-value="Boolean(agv.armed)" :disabled="Boolean(armBlock)"
@@ -327,23 +327,39 @@ async function requestArm(event) {
         <ProgressSpinner v-if="agv.feedback('armed')?.pending" class="field-spinner" aria-hidden="true" />
         <StateIcon v-else :tone="agv.feedback('armed')?.tone" />{{ agv.feedback('armed')?.text }}
       </p>
+      <p v-if="loop && oneStep && !robotArm && agv.feedback('job-owner-robot')?.tone === 'failed'" class="outcome" role="alert" data-state="failed">{{ agv.feedback('job-owner-robot').text }}</p>
+      <!-- Below the motion buttons: they keep their place when control changes. -->
+      <OperatorButton v-if="agv.state.job_gateway && robotArm" explain fluid :outlined="!loop" :text="Boolean(loop)" class="mt-2" data-ui="agv.owner.robot.release"
+        id="job-owner-robot-release" label="Release robot control" :why="agv.operatorKeyReason || (agv.busy ? 'Wait for the current request.' : '')"
+        :outcome="loop && agv.feedback('job-owner-robot')?.tone === 'done' ? null : agv.feedback('job-owner-robot')"
+        @press="agv.post({ action: 'claim_owner', owner: null }, 'job-owner-robot')" />
       <section v-if="armConfirmation" class="arm-review" data-ui="agv.arm.attestation" aria-labelledby="module-arm-heading">
         <h3 id="module-arm-heading" ref="armHeading" tabindex="-1">Arm for {{ ownerLabel(armConfirmation.executor_owner) }}</h3>
         <p v-if="armConfirmation.plan && !armConfirmation.plan.tanks_clear_equipment_off">You are at the e-stop. The arm path is clear.</p>
         <p v-else>You are at the e-stop. The arm is folded. The path and tank equipment are clear.</p>
         <p>Arm permits moves for up to 30 minutes while this client has control.</p>
         <p v-if="agv.state.module_arm_enrolled === false"><a data-ui="agv.arm.enroll" href="/operator-key">Sign in to use Arm.</a></p>
-        <p v-if="armConfirmation.plan">
+        <p v-if="armConfirmation.plan?.params.pose">
+          {{ POSES[armConfirmation.plan.params.pose] }} · Station {{ armConfirmation.plan.params.station }} · Boxes {{ nameOf(armConfirmation.plan.params.collision_scene) }}
+          <template v-if="armConfirmation.plan.params.pose === 'travel'"> · Item {{ armConfirmation.plan.params.item_height_mm }} mm · Speed {{ armConfirmation.plan.params.speed_mm_s }} mm/s</template>
+        </p>
+        <p v-else-if="armConfirmation.plan">
           <template v-if="armConfirmation.plan.tanks_clear_equipment_off">The tanks are clear. The equipment is off for this run.</template>
           Check the TCP, item size and path. Use the taught offsets.
-          Confirm to {{ armConfirmation.plan.params.continue_from ? 'continue' : 'start' }} the {{ armConfirmation.plan.params.pose ? { travel: 'move to the travel pose', open: 'opening of the gripper', close: 'closing of the gripper' }[armConfirmation.plan.params.pose] : armConfirmation.plan.params.only ? 'single ' + armConfirmation.plan.params.only : 'loop' }}.
+          Confirm to {{ armConfirmation.plan.params.continue_from ? 'continue' : 'start' }} the {{ armConfirmation.plan.params.only ? 'single ' + armConfirmation.plan.params.only : 'loop' }}.
           {{ armConfirmation.plan.params.only ? '' : 'A · ' }}{{ nameOf(armConfirmation.plan.params.project) }} · Station {{ armConfirmation.plan.params.station_a }} · Tank {{ armConfirmation.plan.params.tank_a }}
           <template v-if="!armConfirmation.plan.params.only">
             B · {{ nameOf(armConfirmation.plan.params.place_project) }} · Station {{ armConfirmation.plan.params.station_b }} · Tank {{ armConfirmation.plan.params.tank_b }}
+            <template v-for="(row,i) in armConfirmation.plan.params.extra_rows" :key="i">
+              {{ 'CDEFGH'[i] }} · {{ nameOf(row.project) }} · Station {{ row.station }} · Tank {{ row.tank }}
+            </template>
             · Transfers {{ armConfirmation.plan.params.transfers }}
+            <template v-if="armConfirmation.plan.params.via_station && armConfirmation.plan.params.transfers > 1"> · Drive to station {{ armConfirmation.plan.params.via_station }} and back before each new PICK.</template>
           </template>
-          · Grip point (mm, deg) {{ loop.grip }} · {{ loop.weights?.(armConfirmation.plan.params) }}
+          <template v-if="!armConfirmation.plan.params.continue_from"> · Grip point (mm, deg) {{ loop.grip }}</template> · {{ loop.weights?.(armConfirmation.plan.params) }}
           · Boxes {{ nameOf(armConfirmation.plan.params.collision_scene) }} · Item {{ armConfirmation.plan.params.item_height_mm }} mm · Fast speed without item {{ armConfirmation.plan.params.fast_speed_mm_s }} mm/s, with item {{ armConfirmation.plan.params.fast_item_speed_mm_s ?? armConfirmation.plan.params.fast_speed_mm_s }} mm/s · Final approach {{ armConfirmation.plan.params.final_approach_mm ?? 100 }} mm · Final speed without item {{ armConfirmation.plan.params.speed_mm_s }} mm/s, with item {{ armConfirmation.plan.params.item_speed_mm_s ?? armConfirmation.plan.params.speed_mm_s }} mm/s
+          <template v-if="armConfirmation.plan.params.joint_empty_speed_deg_s"> · Joint speed without item {{ armConfirmation.plan.params.joint_empty_speed_deg_s }} °/s, with item {{ armConfirmation.plan.params.joint_speed_deg_s }} °/s</template>
+          <template v-if="armConfirmation.plan.params.vertical_empty_mm"> · Vertical without item {{ armConfirmation.plan.params.vertical_empty_mm }} mm, with item {{ verticalLoaded(armConfirmation.plan.params) }} mm</template>
           <template v-if="armConfirmation.plan.params.blend_mm"> · Smooth moves {{ armConfirmation.plan.params.blend_mm }} mm</template>
           <template v-if="armConfirmation.plan.params.contact_force_n"> · Force mode is on. Contact force {{ armConfirmation.plan.params.contact_force_n }} N · Extra depth {{ armConfirmation.plan.params.contact_extra_mm ?? 5 }} mm</template>
         </p>
